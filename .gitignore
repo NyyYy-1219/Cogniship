@@ -1,0 +1,21 @@
+# 虚拟环境
+.venv/
+venv/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 环境变量（存密码的地方）
+.env
+
+# 数据库备份文件
+*.sql
+*.dump
+
+# 编辑器配置
+.vscode/
+.idea/
+
+待做清单.md
+TODO.md
