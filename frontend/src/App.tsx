@@ -1,18 +1,21 @@
+import { lazy, Suspense, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthStore } from './store/authStore';
 import Layout from './components/Layout';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import Home from './pages/Home';
-import Pomodoro from './pages/Pomodoro';
-import Calendar from './pages/Calendar';
-import Blog from './pages/Blog';
-import GalleryPage from './pages/GalleryPage';
-import Dashboard from './pages/Dashboard';
-import GoalDetail from './pages/GoalDetail';
-import Logs from './pages/Logs';
-import Assessments from './pages/Assessments';
+
+// 路由级懒加载：首屏只下载当前页面需要的代码，其余页面按需再取
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const Home = lazy(() => import('./pages/Home'));
+const Pomodoro = lazy(() => import('./pages/Pomodoro'));
+const Calendar = lazy(() => import('./pages/Calendar'));
+const Blog = lazy(() => import('./pages/Blog'));
+const GalleryPage = lazy(() => import('./pages/GalleryPage'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const GoalDetail = lazy(() => import('./pages/GoalDetail'));
+const Logs = lazy(() => import('./pages/Logs'));
+const Assessments = lazy(() => import('./pages/Assessments'));
 
 // 初始化 TanStack Query 的客户端
 const queryClient = new QueryClient({
@@ -36,29 +39,44 @@ function ProtectedRoute() {
   return <Outlet />;
 }
 
+/** 给懒加载页面一个轻量的加载占位，避免切换时整块空白 */
+function loadable(node: ReactNode) {
+  return (
+    <Suspense
+      fallback={
+        <div className="shz-route-loading" role="status" aria-live="polite">
+          加载中…
+        </div>
+      }
+    >
+      {node}
+    </Suspense>
+  );
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
           {/* 公开路由 */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+          <Route path="/login" element={loadable(<Login />)} />
+          <Route path="/register" element={loadable(<Register />)} />
 
-          {/* 统一外壳：公开页面 + 受保护的工作台共用同一套顶栏 */}
+          {/* 统一外壳：公开页面 + 受保护的工作台共用同一套底部导航 */}
           <Route element={<Layout />}>
-            <Route index element={<Home />} />
-            <Route path="pomodoro" element={<Pomodoro />} />
-            <Route path="calendar" element={<Calendar />} />
-            <Route path="blog" element={<Blog />} />
-            <Route path="gallery" element={<GalleryPage />} />
+            <Route index element={loadable(<Home />)} />
+            <Route path="pomodoro" element={loadable(<Pomodoro />)} />
+            <Route path="calendar" element={loadable(<Calendar />)} />
+            <Route path="blog" element={loadable(<Blog />)} />
+            <Route path="gallery" element={loadable(<GalleryPage />)} />
 
             {/* 需要登录才能用的旧工作台功能 */}
             <Route element={<ProtectedRoute />}>
-              <Route path="goals" element={<Dashboard />} />
-              <Route path="goals/:goalId" element={<GoalDetail />} />
-              <Route path="logs" element={<Logs />} />
-              <Route path="assessments" element={<Assessments />} />
+              <Route path="goals" element={loadable(<Dashboard />)} />
+              <Route path="goals/:goalId" element={loadable(<GoalDetail />)} />
+              <Route path="logs" element={loadable(<Logs />)} />
+              <Route path="assessments" element={loadable(<Assessments />)} />
             </Route>
           </Route>
 

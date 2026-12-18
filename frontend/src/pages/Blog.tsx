@@ -1,13 +1,16 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  clearAllLocalData,
+  createBackup,
   fileToCompressedDataURL,
   isoDay,
   loadCalendar,
-  loadPomodoroStats,
   loadPosts,
   loadProfile,
+  localDataUsage,
+  restoreBackup,
   savePosts,
   saveProfile,
   uid,
@@ -18,7 +21,8 @@ import RollingNumber from '../components/RollingNumber';
 import Gallery, { type GalleryItem } from '../components/Gallery';
 import ShizhouMark from '../components/ShizhouMark';
 import { NumTag } from '../components/Decor';
-import { formatMinutes } from '../utils/format';
+import { usePomodoroStore } from '../store/pomodoroStore';
+import { formatBytes, formatMinutes } from '../utils/format';
 
 function formatDate(ts: number): string {
   const date = new Date(ts);
@@ -51,6 +55,23 @@ export default function Blog() {
   const [posts, setPosts] = useState<BlogPost[]>(() => loadPosts());
   const [modal, setModal] = useState<ModalState>(null);
   const [error, setError] = useState('');
+  const [backupMsg, setBackupMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+
+  // 弹窗打开时：Esc 关闭并锁定页面滚动
+  useEffect(() => {
+    if (modal === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setModal(null);
+    };
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [modal]);
 
   // —— 资料编辑 ——
   const [draftName, setDraftName] = useState('');
@@ -76,9 +97,13 @@ export default function Blog() {
     return Array.from(set).slice(0, 8);
   }, [posts]);
 
-  const persistPosts = (next: BlogPost[]) => {
+  const persistPosts = (next: BlogPost[]): boolean => {
+    if (!savePosts(next)) {
+      setError('本地存储空间不足，保存失败。请删掉一些旧图片，或先到页面底部导出备份。');
+      return false;
+    }
     setPosts(next);
-    savePosts(next);
+    return true;
   };
 
   // ---------- 资料 ----------
@@ -111,8 +136,11 @@ export default function Blog() {
       bio: draftBio.trim(),
       avatar: draftAvatar,
     };
+    if (!saveProfile(next)) {
+      setError('保存失败：本地存储空间不足。');
+      return;
+    }
     setProfile(next);
-    saveProfile(next);
     setModal(null);
   };
 
@@ -171,47 +199,93 @@ export default function Blog() {
       .filter(Boolean)
       .slice(0, 6);
 
-    try {
-      if (editingId) {
-        persistPosts(
-          posts.map((post) =>
-            post.id === editingId
-              ? { ...post, title, content, tags, image: postImage, updatedAt: Date.now() }
-              : post,
-          ),
-        );
-      } else {
-        const now = Date.now();
-        const post: BlogPost = {
-          id: uid(),
-          title,
-          content,
-          tags,
-          image: postImage,
-          createdAt: now,
-          updatedAt: now,
-        };
-        persistPosts([post, ...posts]);
-      }
-    } catch {
-      setError('本地存储已满，请删掉一些旧图片再试');
+    if (editingId) {
+      const saved = persistPosts(
+        posts.map((post) =>
+          post.id === editingId
+            ? { ...post, title, content, tags, image: postImage, updatedAt: Date.now() }
+            : post,
+        ),
+      );
+      if (saved) setModal(null);
       return;
     }
 
-    setModal(null);
+    const now = Date.now();
+    const post: BlogPost = {
+      id: uid(),
+      title,
+      content,
+      tags,
+      image: postImage,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (persistPosts([post, ...posts])) setModal(null);
   };
 
   const handleDelete = (post: BlogPost) => {
     if (!window.confirm(`确定删除「${post.title}」吗？`)) return;
-    persistPosts(posts.filter((item) => item.id !== post.id));
-    setModal(null);
+    if (persistPosts(posts.filter((item) => item.id !== post.id))) setModal(null);
+  };
+
+  // ---------- 数据备份 / 恢复 ----------
+  const handleExport = () => {
+    try {
+      const backup = createBackup();
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const stamp = new Date();
+      const pad = (value: number) => String(value).padStart(2, '0');
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `shizhou-backup-${isoDay()}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setBackupMsg({ kind: 'ok', text: '备份已导出，请妥善保存这个 JSON 文件。' });
+    } catch {
+      setBackupMsg({ kind: 'err', text: '导出失败，请换个浏览器重试。' });
+    }
+  };
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      const result = restoreBackup(parsed);
+      if (!result.ok) {
+        setBackupMsg({ kind: 'err', text: result.error });
+        return;
+      }
+      setBackupMsg({ kind: 'ok', text: '备份已恢复，正在刷新页面…' });
+      window.setTimeout(() => window.location.reload(), 600);
+    } catch {
+      setBackupMsg({ kind: 'err', text: '读取失败：这不是一个有效的备份文件。' });
+    }
+  };
+
+  const handleClearAll = () => {
+    if (
+      !window.confirm('确定清空全部本地数据吗？资料、学习日历、心得和番茄统计都会被删除，且无法恢复。')
+    ) {
+      return;
+    }
+    if (!window.confirm('再确认一次：真的要清空吗？')) return;
+    clearAllLocalData();
+    window.location.reload();
   };
 
   const initial = (profile.name || '识').slice(0, 1);
 
   // —— 汇总数据：原先放在首页的统计，全部收拢到个人主页 ——
   const today = isoDay();
-  const pomodoro = useMemo(() => loadPomodoroStats(), []);
+  const pomodoro = usePomodoroStore((state) => state.stats);
+  const usage = localDataUsage();
   const calendar = useMemo(() => loadCalendar(), []);
   const todayFocus = pomodoro.days[today]?.minutes ?? 0;
   const studyDays = useMemo(
@@ -371,6 +445,54 @@ export default function Blog() {
         </div>
       )}
 
+      {/* 数据与备份：所有内容只存在这台设备的浏览器里 */}
+      <section className="shz-card shz-backup">
+        <div className="shz-section-head" style={{ margin: '0 0 10px' }}>
+          <h2 className="shz-section-head__title" style={{ fontSize: 18 }}>
+            数据与备份
+          </h2>
+          <span className="shz-note">本地已用约 {formatBytes(usage.bytes)}</span>
+        </div>
+        <p className="shz-note" style={{ margin: '0 0 14px' }}>
+          资料、学习日历、心得和番茄统计只保存在这台设备的浏览器里，清除浏览器数据或换设备就会丢失。
+          建议定期导出备份；换设备时用导入恢复即可。
+        </p>
+        <div className="shz-backup__actions">
+          <button type="button" className="shz-btn shz-btn--sm" onClick={handleExport}>
+            导出备份
+          </button>
+          <button
+            type="button"
+            className="shz-btn shz-btn--ghost shz-btn--sm"
+            onClick={() => importRef.current?.click()}
+          >
+            导入备份
+          </button>
+          <button
+            type="button"
+            className="shz-btn shz-btn--ghost shz-btn--sm shz-backup__danger"
+            onClick={handleClearAll}
+          >
+            清空全部数据
+          </button>
+          <input
+            ref={importRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleImportFile}
+            style={{ display: 'none' }}
+          />
+        </div>
+        {backupMsg && (
+          <div
+            className={backupMsg.kind === 'err' ? 'shz-alert' : 'shz-note'}
+            style={{ marginTop: 10 }}
+          >
+            {backupMsg.text}
+          </div>
+        )}
+      </section>
+
       {/* —— 资料编辑 —— */}
       {modal?.type === 'profile' && (
         <Modal onClose={() => setModal(null)}>
@@ -381,7 +503,12 @@ export default function Blog() {
                 编辑个人资料
               </div>
             </div>
-            <button type="button" className="shz-modal__close" onClick={() => setModal(null)}>
+            <button
+              type="button"
+              className="shz-modal__close"
+              onClick={() => setModal(null)}
+              aria-label="关闭"
+            >
               ×
             </button>
           </div>
@@ -478,7 +605,12 @@ export default function Blog() {
                 {modal.type === 'edit' ? '修改这篇心得' : '写一篇学习心得'}
               </div>
             </div>
-            <button type="button" className="shz-modal__close" onClick={() => setModal(null)}>
+            <button
+              type="button"
+              className="shz-modal__close"
+              onClick={() => setModal(null)}
+              aria-label="关闭"
+            >
               ×
             </button>
           </div>
@@ -586,7 +718,12 @@ export default function Blog() {
                 {modal.post.title}
               </div>
             </div>
-            <button type="button" className="shz-modal__close" onClick={() => setModal(null)}>
+            <button
+              type="button"
+              className="shz-modal__close"
+              onClick={() => setModal(null)}
+              aria-label="关闭"
+            >
               ×
             </button>
           </div>

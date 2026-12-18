@@ -1,12 +1,4 @@
-import { Link } from 'react-router-dom';
 import { Folder, NumTag, SelectFrame, Star } from '../components/Decor';
-
-/** 首页功能索引：与左侧导航保持一致 */
-const LEGEND = [
-  { to: '/pomodoro', num: '02', label: '番茄钟' },
-  { to: '/calendar', num: '03', label: '学习日历' },
-  { to: '/blog', num: '04', label: '个人主页' },
-];
 
 /**
  * 首页：大标题 + 扁平拼贴装饰，不放任何正文文案。
@@ -70,15 +62,6 @@ export default function Home() {
           识<span className="shz-landing__mark">舟</span>
         </SelectFrame>
       </h1>
-
-      <nav className="shz-legend" aria-label="功能索引">
-        {LEGEND.map((item) => (
-          <Link key={item.to} to={item.to}>
-            <span className="shz-numtag__num">{item.num}</span>
-            <span className="shz-legend__label">{item.label}</span>
-          </Link>
-        ))}
-      </nav>
     </div>
   );
 }

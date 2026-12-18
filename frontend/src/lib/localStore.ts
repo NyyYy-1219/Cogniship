@@ -62,11 +62,13 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-function write<T>(key: string, value: T): void {
+function write<T>(key: string, value: T): boolean {
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value));
+    return true;
   } catch {
-    // 存储已满或不可用（如隐私模式）：静默降级，界面仍可用，只是刷新后数据丢失。
+    // 存储已满或不可用（如隐私模式）：返回 false，由调用方提示用户。
+    return false;
   }
 }
 
@@ -94,8 +96,8 @@ export function loadProfile(): Profile {
   return { ...DEFAULT_PROFILE, ...read<Partial<Profile>>('profile', {}) };
 }
 
-export function saveProfile(profile: Profile): void {
-  write('profile', profile);
+export function saveProfile(profile: Profile): boolean {
+  return write('profile', profile);
 }
 
 // ---------- 学习日历 ----------
@@ -104,8 +106,8 @@ export function loadCalendar(): CalendarEntry[] {
   return read<CalendarEntry[]>('calendar', []);
 }
 
-export function saveCalendar(entries: CalendarEntry[]): void {
-  write('calendar', entries);
+export function saveCalendar(entries: CalendarEntry[]): boolean {
+  return write('calendar', entries);
 }
 
 // ---------- 博客 ----------
@@ -114,8 +116,8 @@ export function loadPosts(): BlogPost[] {
   return read<BlogPost[]>('posts', []);
 }
 
-export function savePosts(posts: BlogPost[]): void {
-  write('posts', posts);
+export function savePosts(posts: BlogPost[]): boolean {
+  return write('posts', posts);
 }
 
 // ---------- 番茄钟 ----------
@@ -138,8 +140,8 @@ export function loadPomodoroSettings(): PomodoroSettings {
   return { ...DEFAULT_POMODORO_SETTINGS, ...read<Partial<PomodoroSettings>>('pomodoro.settings', {}) };
 }
 
-export function savePomodoroSettings(settings: PomodoroSettings): void {
-  write('pomodoro.settings', settings);
+export function savePomodoroSettings(settings: PomodoroSettings): boolean {
+  return write('pomodoro.settings', settings);
 }
 
 export function loadPomodoroStats(): PomodoroStats {
@@ -151,8 +153,8 @@ export function loadPomodoroStats(): PomodoroStats {
   };
 }
 
-export function savePomodoroStats(stats: PomodoroStats): void {
-  write('pomodoro.stats', stats);
+export function savePomodoroStats(stats: PomodoroStats): boolean {
+  return write('pomodoro.stats', stats);
 }
 
 /** 完成一个番茄后累加统计（按今天归集，用于日历/主页展示） */
@@ -197,8 +199,8 @@ export function loadPomodoroSession(): PomodoroSession | null {
   };
 }
 
-export function savePomodoroSession(session: PomodoroSession | null): void {
-  write('pomodoro.session', session);
+export function savePomodoroSession(session: PomodoroSession | null): boolean {
+  return write('pomodoro.session', session);
 }
 
 // ---------- 番茄钟：笔记 & 显示偏好 ----------
@@ -220,8 +222,8 @@ export function loadPomodoroNotes(): PomodoroNotes {
   };
 }
 
-export function savePomodoroNotes(notes: PomodoroNotes): void {
-  write('pomodoro.notes', notes);
+export function savePomodoroNotes(notes: PomodoroNotes): boolean {
+  return write('pomodoro.notes', notes);
 }
 
 export type PomodoroDisplay = 'analog' | 'digital';
@@ -230,8 +232,8 @@ export function loadPomodoroDisplay(): PomodoroDisplay {
   return read<PomodoroDisplay>('pomodoro.display', 'analog') === 'digital' ? 'digital' : 'analog';
 }
 
-export function savePomodoroDisplay(display: PomodoroDisplay): void {
-  write('pomodoro.display', display);
+export function savePomodoroDisplay(display: PomodoroDisplay): boolean {
+  return write('pomodoro.display', display);
 }
 
 // ---------- 图片压缩 ----------
@@ -276,5 +278,145 @@ export async function fileToCompressedDataURL(
   } finally {
     // 释放解码结果，避免连续上传时内存堆积
     URL.revokeObjectURL(url);
+  }
+}
+
+// ---------- 数据备份 / 恢复 / 占用 ----------
+
+export type BackupKey =
+  | 'profile'
+  | 'calendar'
+  | 'posts'
+  | 'pomodoro.settings'
+  | 'pomodoro.stats'
+  | 'pomodoro.notes'
+  | 'pomodoro.display';
+
+export interface AppBackup {
+  app: 'shizhou';
+  version: 1;
+  exportedAt: string;
+  data: Record<BackupKey, unknown>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 导出全部持久化数据（不含正在跑的计时会话） */
+export function createBackup(): AppBackup {
+  return {
+    app: 'shizhou',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data: {
+      profile: loadProfile(),
+      calendar: loadCalendar(),
+      posts: loadPosts(),
+      'pomodoro.settings': loadPomodoroSettings(),
+      'pomodoro.stats': loadPomodoroStats(),
+      'pomodoro.notes': loadPomodoroNotes(),
+      'pomodoro.display': loadPomodoroDisplay(),
+    },
+  };
+}
+
+/** 校验并恢复备份；成功后面板应刷新页面以重新加载各页状态 */
+export function restoreBackup(raw: unknown): { ok: true } | { ok: false; error: string } {
+  if (!isRecord(raw) || raw.app !== 'shizhou' || raw.version !== 1 || !isRecord(raw.data)) {
+    return { ok: false, error: '不是识舟导出的备份文件，或者文件已损坏。' };
+  }
+
+  const data = raw.data;
+  const profile = data.profile;
+  const calendar = data.calendar;
+  const posts = data.posts;
+  const settings = data['pomodoro.settings'];
+  const stats = data['pomodoro.stats'];
+  const notes = data['pomodoro.notes'];
+  const display = data['pomodoro.display'];
+
+  if (
+    !isRecord(profile) ||
+    !Array.isArray(calendar) ||
+    !Array.isArray(posts) ||
+    !isRecord(settings) ||
+    !isRecord(stats) ||
+    !isRecord(stats.days) ||
+    !isRecord(notes) ||
+    (display !== 'analog' && display !== 'digital')
+  ) {
+    return { ok: false, error: '备份内容不完整，缺少必需的数据字段。' };
+  }
+
+  const calendarOk = calendar.every(
+    (item) =>
+      isRecord(item) &&
+      typeof item.id === 'string' &&
+      typeof item.date === 'string' &&
+      typeof item.title === 'string',
+  );
+  const postsOk = posts.every(
+    (item) =>
+      isRecord(item) &&
+      typeof item.id === 'string' &&
+      typeof item.title === 'string' &&
+      typeof item.content === 'string' &&
+      Array.isArray(item.tags),
+  );
+  if (!calendarOk || !postsOk) {
+    return { ok: false, error: '备份里的日历或心得条目格式不正确。' };
+  }
+
+  const written = [
+    write('profile', profile),
+    write('calendar', calendar),
+    write('posts', posts),
+    write('pomodoro.settings', settings),
+    write('pomodoro.stats', stats),
+    write('pomodoro.notes', notes),
+    write('pomodoro.display', display),
+  ];
+  if (written.some((ok) => !ok)) {
+    return { ok: false, error: '写入本地存储失败，可能是存储空间不足。请清理后重试。' };
+  }
+
+  // 不要恢复旧的计时会话：避免导入后莫名其妙地继续跑表
+  try {
+    localStorage.removeItem(PREFIX + 'pomodoro.session');
+  } catch {
+    // 忽略
+  }
+  return { ok: true };
+}
+
+/** 估算当前站点在 localStorage 里的占用（UTF-16，约 2 字节/字符） */
+export function localDataUsage(): { bytes: number; entries: number } {
+  let chars = 0;
+  let entries = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(PREFIX)) continue;
+      entries += 1;
+      chars += key.length + (localStorage.getItem(key)?.length ?? 0);
+    }
+  } catch {
+    return { bytes: 0, entries: 0 };
+  }
+  return { bytes: chars * 2, entries };
+}
+
+/** 清空本站的全部本地数据（用于重新开始 / 清理存储） */
+export function clearAllLocalData(): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(PREFIX)) keys.push(key);
+    }
+    keys.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // 忽略
   }
 }

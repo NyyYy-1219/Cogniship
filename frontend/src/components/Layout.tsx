@@ -7,9 +7,9 @@ import AmbientBackground from './AmbientBackground';
 import { MODE_LABEL, usePomodoroStore } from '../store/pomodoroStore';
 import '../styles/motion.css';
 
-// 左侧导航：编号 + 中文，自上而下排开
-// 注：「学习目标 / 学习记录 / 自我考核」暂时收进侧栏之外，代码与路由都还在，
-// 直接访问 /goals、/logs、/assessments 仍可使用，只是不在导航里露出。
+// 底部文件夹标签导航：编号 + 中文，错位排开
+// 注：「学习目标 / 学习记录 / 自我考核」暂不在导航里露出，
+// 代码与路由都还在，直接访问 /goals、/logs、/assessments 仍可使用。
 const navItems = [
   { to: '/', idx: '01', label: '首页', end: true },
   { to: '/pomodoro', idx: '02', label: '番茄钟', end: false },
@@ -82,58 +82,6 @@ export default function Layout() {
           换成白纸 + 明黄的配色变体 */}
       <AmbientBackground variant="shizhou" />
 
-      <aside className="shz-side">
-        <Link to="/" className="shz-side__brand">
-          <ShizhouMark className="shz-side__mark" />
-          <span className="shz-side__names">
-            <span className="shz-side__name">识舟</span>
-            <span className="shz-side__en">COGNISHIP</span>
-          </span>
-        </Link>
-
-        <nav className="shz-side__nav">
-          {navItems.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} data-idx={item.idx}>
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-
-        {/* 番茄钟进行中：左侧常驻一个小计时条，点击回到番茄钟 */}
-        {pomoRunning && (
-          <Link to="/pomodoro" className="shz-side__timer" title="正在计时，点击回到番茄钟">
-            <span className="shz-side__timer-dot" aria-hidden="true" />
-            <span className="shz-side__timer-mode">{MODE_LABEL[pomoMode]}</span>
-            <span className="shz-side__timer-time">{clockText}</span>
-          </Link>
-        )}
-
-        <div className="shz-side__foot">
-          {isAuthenticated ? (
-            <>
-              <div className="shz-side__user">
-                <span className="shz-side__dot" aria-hidden="true" />
-                <span className="shz-side__meta">
-                  <span className="shz-side__label">OPERATOR</span>
-                  <span className="shz-side__who">{username ?? '—'}</span>
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="shz-btn shz-btn--ghost shz-btn--sm"
-              >
-                退出
-              </button>
-            </>
-          ) : (
-            <Link to="/login" className="shz-btn shz-btn--sm">
-              登录
-            </Link>
-          )}
-        </div>
-      </aside>
-
       <main className="shz-main">
         {/* key 变化才重放动画：换页时淡入，同页内刷新状态不闪 */}
         <div key={location.pathname} className="page-enter">
@@ -146,6 +94,50 @@ export default function Layout() {
           )}
         </div>
       </main>
+
+      {/* 底端文件夹标签导航：错位排列，悬停/当前页向上拉出 */}
+      <nav className="shz-dock" aria-label="主导航">
+        <div className="shz-dock__inner">
+          <Link to="/" className="shz-dock__brand" aria-label="识舟 首页">
+            <ShizhouMark className="shz-dock__mark" />
+            <span className="shz-dock__brand-name">识舟</span>
+          </Link>
+
+          <div className="shz-dock__tabs">
+            {navItems.map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.end} className="shz-dock__tab">
+                <span className="shz-dock__idx" aria-hidden="true">
+                  {item.idx}
+                </span>
+                <span className="shz-dock__label">{item.label}</span>
+              </NavLink>
+            ))}
+
+            {isAuthenticated ? (
+              <button
+                type="button"
+                className="shz-dock__tab shz-dock__tab--acct"
+                onClick={handleLogout}
+                title="点击退出登录"
+              >
+                <span className="shz-dock__label">{username ?? '—'} · 退出</span>
+              </button>
+            ) : (
+              <Link to="/login" className="shz-dock__tab shz-dock__tab--acct">
+                <span className="shz-dock__label">登录</span>
+              </Link>
+            )}
+          </div>
+
+          {pomoRunning && (
+            <Link to="/pomodoro" className="shz-dock__timer" title="正在计时，点击回到番茄钟">
+              <span className="shz-dock__timer-dot" aria-hidden="true" />
+              <span className="shz-dock__timer-mode">{MODE_LABEL[pomoMode]}</span>
+              <span className="shz-dock__timer-time">{clockText}</span>
+            </Link>
+          )}
+        </div>
+      </nav>
     </div>
   );
 }

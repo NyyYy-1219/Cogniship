@@ -1,16 +1,16 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, FormEvent } from 'react';
 import {
   fileToCompressedDataURL,
   isoDay,
   loadCalendar,
-  loadPomodoroStats,
   saveCalendar,
   uid,
   type CalendarEntry,
 } from '../lib/localStore';
 import { NumTag } from '../components/Decor';
 import { formatMinutes } from '../utils/format';
+import { usePomodoroStore } from '../store/pomodoroStore';
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -48,7 +48,7 @@ export default function Calendar() {
   const [cursor, setCursor] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [selected, setSelected] = useState(today);
   const [entries, setEntries] = useState<CalendarEntry[]>(() => loadCalendar());
-  const pomodoro = useMemo(() => loadPomodoroStats(), []);
+  const pomodoro = usePomodoroStore((state) => state.stats);
 
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
@@ -58,6 +58,21 @@ export default function Calendar() {
   const [dragging, setDragging] = useState(false);
   const [lightbox, setLightbox] = useState<CalendarEntry | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // 大图打开时：Esc 关闭并锁定页面滚动
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLightbox(null);
+    };
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [lightbox]);
 
   const grid = useMemo(() => buildMonthGrid(cursor.year, cursor.month), [cursor]);
 
@@ -89,9 +104,10 @@ export default function Calendar() {
     [entries, cursor],
   );
 
-  const persist = (next: CalendarEntry[]) => {
+  const persist = (next: CalendarEntry[]): boolean => {
+    if (!saveCalendar(next)) return false;
     setEntries(next);
-    saveCalendar(next);
+    return true;
   };
 
   const shiftMonth = (delta: number) => {
@@ -165,7 +181,10 @@ export default function Calendar() {
       createdAt: Date.now(),
     };
 
-    persist([entry, ...entries]);
+    if (!persist([entry, ...entries])) {
+      setError('本地存储空间不足，保存失败。请删掉一些旧图片，或先到个人主页导出备份。');
+      return;
+    }
     setTitle('');
     setNote('');
     setImage(null);
@@ -173,8 +192,7 @@ export default function Calendar() {
 
   const handleDelete = (entry: CalendarEntry) => {
     if (!window.confirm(`确定删除「${entry.title}」这条成果吗？`)) return;
-    persist(entries.filter((item) => item.id !== entry.id));
-    setLightbox(null);
+    if (persist(entries.filter((item) => item.id !== entry.id))) setLightbox(null);
   };
 
   const dayMinutes = pomodoro.days[selected]?.minutes ?? 0;
@@ -384,7 +402,12 @@ export default function Calendar() {
                   {lightbox.title}
                 </div>
               </div>
-              <button type="button" className="shz-modal__close" onClick={() => setLightbox(null)}>
+              <button
+                type="button"
+                className="shz-modal__close"
+                onClick={() => setLightbox(null)}
+                aria-label="关闭"
+              >
                 ×
               </button>
             </div>

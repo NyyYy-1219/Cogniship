@@ -44,6 +44,13 @@ export function formatMinutes(total: number): string {
   return `${hours} 小时 ${minutes} 分钟`;
 }
 
+/** 字节数转人话（用于本地存储占用） */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** 把 axios / DRF 的错误揉成一句人话 */
 export function apiErrorMessage(error: unknown, fallback = '操作失败，请稍后重试'): string {
   if (axios.isAxiosError(error)) {

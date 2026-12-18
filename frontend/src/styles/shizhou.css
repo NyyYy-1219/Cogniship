@@ -205,9 +205,9 @@
 .shz-main {
   position: relative;
   z-index: 1;
-  margin-left: 250px;
   max-width: 1320px;
-  padding: clamp(26px, 4vw, 52px) clamp(18px, 3vw, 44px) 96px;
+  margin: 0 auto;
+  padding: clamp(26px, 4vw, 52px) clamp(18px, 3vw, 44px) calc(112px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ---------- 窄屏：竖栏收成顶部横条 ---------- */
@@ -280,10 +280,6 @@
     display: none;
   }
 
-  .shz-main {
-    margin-left: 0;
-    padding-top: 84px;
-  }
 }
 
 /* ---------- 按钮 ---------- */
@@ -1278,7 +1274,7 @@ body {
 /* 一个格子 = 一天 */
 .shz-day {
   position: relative;
-  aspect-ratio: 1 / 1;
+  height: clamp(52px, 5.4vw, 80px);
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--shz-line);
@@ -1367,7 +1363,7 @@ body {
   align-items: center;
   justify-content: center;
   color: rgba(0, 0, 0, 0.16);
-  font-size: 18px;
+  font-size: 15px;
 }
 
 .shz-day--empty:hover .shz-day__plus {
@@ -2563,25 +2559,24 @@ body {
    满幅模式：番茄钟铺满整个内容区（去内边距 / 去最大宽度）
    ============================================================ */
 .shz-shell--bleed .shz-main {
-  margin-left: 250px;
   max-width: none;
-  padding: 0;
+  margin: 0;
+  padding: 0 0 var(--shz-dock-space);
 }
 
 .shz-shell--bleed .page-enter {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--shz-dock-space));
 }
 
 @media (max-width: 900px) {
   .shz-shell--bleed .shz-main {
-    margin-left: 0;
-    padding: 76px 0 0;
+    padding: 0 0 var(--shz-dock-space);
   }
 
   .shz-shell--bleed .page-enter {
-    min-height: calc(100vh - 76px);
+    min-height: calc(100vh - var(--shz-dock-space));
   }
 }
 
@@ -2593,7 +2588,7 @@ body {
   flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  min-height: 100vh;
+  min-height: calc(100vh - var(--shz-dock-space));
   background: #ffffff;
 }
 
@@ -4555,7 +4550,7 @@ body {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100vh - var(--shz-dock-space));
   min-height: 0;
   overflow: hidden;
   background: radial-gradient(140% 92% at 50% 28%, #f2f9f7 0%, #ffffff 70%);
@@ -4783,4 +4778,382 @@ body {
 .shz-arc__card.is-outside {
   opacity: 0;
   pointer-events: none;
+}
+
+/* ============================================================
+   底端文件夹标签导航（错位排列 · 悬停上拉）
+   ============================================================ */
+.shz-shell {
+  --shz-dock-space: 96px;
+}
+
+.shz-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  padding: 0 10px;
+  pointer-events: none;
+}
+
+.shz-dock__inner {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 20px;
+  padding: 0 16px;
+  max-width: 100%;
+  pointer-events: auto;
+}
+
+/* 文件夹底座：一条半透明磨砂横条 */
+.shz-dock__inner::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  right: -14px;
+  bottom: 0;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+  border-top: 1px solid var(--shz-line-strong);
+  box-shadow: 0 -14px 34px -22px rgba(10, 10, 10, 0.35);
+  z-index: 0;
+}
+
+.shz-dock__brand {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 4px 8px;
+  color: var(--shz-ink);
+  text-decoration: none;
+}
+
+.shz-dock__mark {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+.shz-dock__brand-name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.shz-dock__tabs {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+/* —— 单个文件夹标签 —— */
+.shz-dock__tab {
+  --tab-y: 0px;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 11px 18px 14px;
+  border: 1px solid var(--shz-line-strong);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: #eef7f3;
+  color: var(--shz-ink-soft);
+  font-family: var(--shz-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transform: translateY(var(--tab-y));
+  transition:
+    transform 300ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    background-color 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+/* 错位：奇数标签靠上，偶数标签靠下 */
+.shz-dock__tabs > .shz-dock__tab:nth-child(odd) {
+  --tab-y: -18px;
+}
+
+.shz-dock__tabs > .shz-dock__tab:nth-child(even) {
+  --tab-y: 0px;
+}
+
+.shz-dock__idx {
+  font-family: var(--shz-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: #9aa39a;
+}
+
+/* 悬停 / 键盘聚焦：标签向上拉出 */
+.shz-dock__tab:hover,
+.shz-dock__tab:focus-visible {
+  transform: translateY(-38px);
+  background: #ffffff;
+  color: var(--shz-ink);
+  border-color: var(--shz-ink);
+  outline: none;
+  box-shadow: 0 14px 28px -18px rgba(10, 10, 10, 0.45);
+}
+
+/* 当前页：拉出并高亮 */
+.shz-dock__tab[aria-current='page'] {
+  transform: translateY(-38px);
+  background: var(--shz-mint);
+  color: var(--shz-ink);
+  border-color: var(--shz-ink);
+  font-weight: 600;
+}
+
+.shz-dock__tab[aria-current='page'] .shz-dock__idx {
+  color: rgba(10, 10, 10, 0.5);
+}
+
+/* 账号 / 登录：不参与错位，虚线边框区分 */
+.shz-dock__tab--acct {
+  --tab-y: 0px !important;
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.shz-dock__tab--acct:hover,
+.shz-dock__tab--acct:focus-visible {
+  border-style: dashed;
+}
+
+/* 番茄钟计时条（迁移自侧栏） */
+.shz-dock__timer {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  margin-bottom: 4px;
+  padding: 0 12px;
+  border: 1.5px solid var(--shz-teal);
+  border-radius: 999px;
+  background: var(--shz-mint-soft);
+  color: var(--shz-ink);
+  text-decoration: none;
+  font-family: var(--shz-mono);
+  font-size: 11px;
+  transition: background-color 150ms ease;
+}
+
+.shz-dock__timer:hover {
+  background: var(--shz-mint);
+}
+
+.shz-dock__timer-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--shz-teal);
+  animation: shz-timer-blink 1.6s steps(2, end) infinite;
+}
+
+.shz-dock__timer-mode {
+  letter-spacing: 0.08em;
+  color: var(--shz-ink-soft);
+}
+
+.shz-dock__timer-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+/* 窄屏：缩小标签，隐藏品牌与计时条 */
+@media (max-width: 900px) {
+  .shz-shell {
+    --shz-dock-space: 84px;
+  }
+
+  .shz-dock {
+    padding: 0 2px;
+  }
+
+  .shz-dock__inner {
+    gap: 4px;
+    padding: 0 4px;
+  }
+
+  .shz-dock__brand {
+    display: none;
+  }
+
+  .shz-dock__tabs {
+    gap: 2px;
+  }
+
+  .shz-dock__tab {
+    padding: 9px 9px 12px;
+    font-size: 11.5px;
+    gap: 3px;
+  }
+
+  .shz-dock__idx {
+    display: none;
+  }
+
+  .shz-dock__tabs > .shz-dock__tab:nth-child(odd) {
+    --tab-y: -13px;
+  }
+
+  .shz-dock__tabs > .shz-dock__tab:nth-child(even) {
+    --tab-y: 0px;
+  }
+
+  .shz-dock__tab:hover,
+  .shz-dock__tab:focus-visible,
+  .shz-dock__tab[aria-current='page'] {
+    transform: translateY(-28px);
+  }
+
+  .shz-dock__tab--acct {
+    max-width: 120px;
+  }
+
+  .shz-dock__tab--acct .shz-dock__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .shz-dock__timer {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) .shz-dock__tab {
+    transition: none;
+  }
+
+  html:not([data-motion='full']) .shz-dock__timer-dot {
+    animation: none;
+  }
+}
+
+/* ============================================================
+   优化补充：移动端个人资料卡、数据备份区、错误兜底
+   ============================================================ */
+@media (max-width: 640px) {
+  .shz-profile {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-areas:
+      'avatar info'
+      'edit edit';
+    align-items: center;
+    gap: 14px 16px;
+    padding: 18px;
+  }
+
+  .shz-profile > .shz-profile__avatar {
+    grid-area: avatar;
+    width: 64px;
+    height: 64px;
+    font-size: 26px;
+  }
+
+  .shz-profile > div:not(.shz-profile__avatar) {
+    grid-area: info;
+  }
+
+  .shz-profile > button {
+    grid-area: edit;
+    justify-self: start;
+  }
+}
+
+.shz-backup {
+  margin-top: 26px;
+  padding: 20px;
+}
+
+.shz-backup__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shz-backup__danger {
+  color: #b42318;
+  border-color: rgba(180, 35, 24, 0.32);
+}
+
+.shz-backup__danger:hover {
+  background: #b42318;
+  border-color: #b42318;
+  color: #fff;
+}
+
+.shz-fallback {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 32px 24px;
+}
+
+/* 窄屏日历工具栏：月份独占一行，导航按钮成对出现更顺眼 */
+@media (max-width: 640px) {
+  .shz-photo__toolbar {
+    gap: 8px;
+  }
+
+  .shz-photo__month {
+    flex: 1 1 100%;
+    order: -1;
+    font-size: 20px;
+  }
+
+  .shz-photo__toolbar .shz-cal__nav {
+    order: 2;
+  }
+
+  .shz-photo__toolbar .shz-btn {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .shz-photo__toolbar .shz-chip {
+    order: 3;
+  }
+}
+
+.shz-route-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40vh;
+  padding: 40px 24px;
+  color: #767676;
+  font-size: 13px;
+  letter-spacing: 0.08em;
 }
