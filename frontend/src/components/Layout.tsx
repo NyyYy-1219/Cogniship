@@ -112,6 +112,16 @@ export default function Layout() {
                 <span className="shz-dock__label">{item.label}</span>
               </NavLink>
             ))}
+          </div>
+
+          <div className="shz-dock__util">
+            {pomoRunning && (
+              <Link to="/pomodoro" className="shz-dock__timer" title="正在计时，点击回到番茄钟">
+                <span className="shz-dock__timer-dot" aria-hidden="true" />
+                <span className="shz-dock__timer-mode">{MODE_LABEL[pomoMode]}</span>
+                <span className="shz-dock__timer-time">{clockText}</span>
+              </Link>
+            )}
 
             {isAuthenticated ? (
               <button
@@ -128,14 +138,6 @@ export default function Layout() {
               </Link>
             )}
           </div>
-
-          {pomoRunning && (
-            <Link to="/pomodoro" className="shz-dock__timer" title="正在计时，点击回到番茄钟">
-              <span className="shz-dock__timer-dot" aria-hidden="true" />
-              <span className="shz-dock__timer-mode">{MODE_LABEL[pomoMode]}</span>
-              <span className="shz-dock__timer-time">{clockText}</span>
-            </Link>
-          )}
         </div>
       </nav>
     </div>

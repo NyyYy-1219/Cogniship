@@ -4793,9 +4793,6 @@ body {
   right: 0;
   bottom: 0;
   z-index: 50;
-  display: flex;
-  justify-content: center;
-  padding: 0 10px;
   pointer-events: none;
 }
 
@@ -4803,27 +4800,17 @@ body {
   position: relative;
   display: flex;
   align-items: flex-end;
-  justify-content: center;
-  gap: 20px;
-  padding: 0 16px;
-  max-width: 100%;
+  justify-content: flex-start;
+  gap: 18px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 20px;
   pointer-events: auto;
-}
-
-/* 文件夹底座：一条半透明磨砂横条 */
-.shz-dock__inner::before {
-  content: '';
-  position: absolute;
-  left: -14px;
-  right: -14px;
-  bottom: 0;
-  height: 18px;
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.88);
   -webkit-backdrop-filter: blur(16px) saturate(1.5);
   backdrop-filter: blur(16px) saturate(1.5);
   border-top: 1px solid var(--shz-line-strong);
   box-shadow: 0 -14px 34px -22px rgba(10, 10, 10, 0.35);
-  z-index: 0;
 }
 
 .shz-dock__brand {
@@ -4858,6 +4845,16 @@ body {
   gap: 6px;
 }
 
+/* 右侧工具区：计时条 + 登录/退出，推到最右 */
+.shz-dock__util {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-left: auto;
+}
+
 /* —— 单个文件夹标签 —— */
 .shz-dock__tab {
   --tab-y: 0px;
@@ -4887,6 +4884,16 @@ body {
     color 200ms ease,
     border-color 200ms ease,
     box-shadow 200ms ease;
+}
+
+/* 悬停命中区：标签向上拉出后，指针仍处于原矩形内，避免悬停状态反复触发、标签抽搐 */
+.shz-dock__tab::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 48px;
 }
 
 /* 错位：奇数标签靠上，偶数标签靠下 */
@@ -4991,12 +4998,13 @@ body {
   }
 
   .shz-dock {
-    padding: 0 2px;
+    padding: 0;
   }
 
   .shz-dock__inner {
+    min-height: 40px;
     gap: 4px;
-    padding: 0 4px;
+    padding: 0 8px;
   }
 
   .shz-dock__brand {
@@ -5005,6 +5013,10 @@ body {
 
   .shz-dock__tabs {
     gap: 2px;
+  }
+
+  .shz-dock__util {
+    gap: 6px;
   }
 
   .shz-dock__tab {
