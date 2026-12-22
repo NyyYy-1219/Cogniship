@@ -11,6 +11,7 @@ export interface Profile {
   name: string;
   bio: string;
   avatar: string | null; // base64 dataURL
+  banner: string | null; // 主页封面图 base64 dataURL
 }
 
 export interface CalendarEntry {
@@ -19,11 +20,17 @@ export interface CalendarEntry {
   title: string;
   note: string;
   image: string | null; // base64 dataURL（已压缩）
+  /** 作品图是否被点亮红心；旧数据没有该字段时视为 false */
+  hearted?: boolean;
   createdAt: number;
 }
 
+export type PostKind = 'note' | 'article';
+
 export interface BlogPost {
   id: string;
+  /** 随手记：≤200 字；长文章：可无限长 */
+  kind: PostKind;
   title: string;
   content: string;
   tags: string[];
@@ -90,6 +97,7 @@ const DEFAULT_PROFILE: Profile = {
   name: '',
   bio: '',
   avatar: null,
+  banner: null,
 };
 
 export function loadProfile(): Profile {
@@ -103,7 +111,10 @@ export function saveProfile(profile: Profile): boolean {
 // ---------- 学习日历 ----------
 
 export function loadCalendar(): CalendarEntry[] {
-  return read<CalendarEntry[]>('calendar', []);
+  return read<CalendarEntry[]>('calendar', []).map((entry) => ({
+    ...entry,
+    hearted: Boolean(entry.hearted),
+  }));
 }
 
 export function saveCalendar(entries: CalendarEntry[]): boolean {
@@ -113,11 +124,71 @@ export function saveCalendar(entries: CalendarEntry[]): boolean {
 // ---------- 博客 ----------
 
 export function loadPosts(): BlogPost[] {
-  return read<BlogPost[]>('posts', []);
+  // 兼容旧数据：没有 kind 字段的旧帖子按内容长度推断（≤200 字算随手记）
+  const raw = read<Array<Omit<BlogPost, 'kind'> & { kind?: PostKind }>>('posts', []);
+  return raw.map((post) => ({
+    ...post,
+    kind:
+      post.kind === 'note' || post.kind === 'article'
+        ? post.kind
+        : typeof post.content === 'string' && post.content.length <= 200
+          ? 'note'
+          : 'article',
+  }));
 }
 
 export function savePosts(posts: BlogPost[]): boolean {
   return write('posts', posts);
+}
+
+// ---------- 博客：文章内插图 ----------
+
+/** 正文中通过 `![alt](blog-media:<id>)` 引用的压缩图片 */
+export type BlogMedia = Record<string, string>;
+
+export function loadBlogMedia(): BlogMedia {
+  const raw = read<Record<string, unknown>>('blog.media', {});
+  if (!isRecord(raw)) return {};
+  const media: BlogMedia = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === 'string' && value) media[key] = value;
+  }
+  return media;
+}
+
+export function saveBlogMedia(media: BlogMedia): boolean {
+  return write('blog.media', media);
+}
+
+// ---------- 收藏夹 ----------
+
+export interface Collection {
+  id: string;
+  name: string;
+  /** 收藏的文章 / 动态 id 列表 */
+  postIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function loadCollections(): Collection[] {
+  const raw = read<Partial<Collection>[]>('collections', []);
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item) => item && typeof item === 'object' && typeof item.id === 'string')
+    .map((item) => ({
+      id: item.id as string,
+      name: typeof item.name === 'string' && item.name.trim() ? item.name : '未命名收藏夹',
+      postIds: Array.isArray(item.postIds)
+        ? item.postIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+      updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
+    }));
+}
+
+export function saveCollections(collections: Collection[]): boolean {
+  return write('collections', collections);
 }
 
 // ---------- 番茄钟 ----------
@@ -205,12 +276,51 @@ export function savePomodoroSession(session: PomodoroSession | null): boolean {
 
 // ---------- 番茄钟：笔记 & 显示偏好 ----------
 
+export interface PomodoroPlanTask {
+  id: string;
+  text: string;
+  done: boolean;
+  createdAt: number;
+}
+
+export interface PomodoroPlanDay {
+  date: string;
+  tasks: PomodoroPlanTask[];
+  updatedAt: number;
+}
+
+export type PomodoroPlanHistory = Record<string, PomodoroPlanDay>;
+
 export interface PomodoroNotes {
-  /** 今日计划 */
+  /** 今日计划输入草稿 */
   plan: string;
   /** 目前进度 */
   progress: string;
+  /** 已提交的今日计划标签（含之前未完成的结转任务） */
+  tasks: PomodoroPlanTask[];
+  /** 这组今日计划所属的日期（YYYY-MM-DD），用于跨日结转 */
+  planDate: string;
   updatedAt: number;
+}
+
+function normalizePlanTasks(value: unknown): PomodoroPlanTask[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!isRecord(item) || typeof item.text !== 'string') return [];
+    const text = item.text.trim();
+    if (!text) return [];
+    return [
+      {
+        id: typeof item.id === 'string' && item.id ? item.id : uid(),
+        text,
+        done: Boolean(item.done),
+        createdAt:
+          typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+            ? item.createdAt
+            : Date.now(),
+      },
+    ];
+  });
 }
 
 export function loadPomodoroNotes(): PomodoroNotes {
@@ -218,12 +328,191 @@ export function loadPomodoroNotes(): PomodoroNotes {
   return {
     plan: raw.plan ?? '',
     progress: raw.progress ?? '',
+    tasks: normalizePlanTasks(raw.tasks),
+    planDate:
+      typeof raw.planDate === 'string' && raw.planDate ? raw.planDate : isoDay(),
     updatedAt: raw.updatedAt ?? 0,
   };
 }
 
+export function loadPomodoroPlanHistory(): PomodoroPlanHistory {
+  const raw = read<Record<string, unknown>>('pomodoro.planDays', {});
+  if (!isRecord(raw)) return {};
+  const history: PomodoroPlanHistory = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isRecord(value)) continue;
+    const date = typeof value.date === 'string' && value.date ? value.date : key;
+    history[key] = {
+      date,
+      tasks: normalizePlanTasks(value.tasks),
+      updatedAt:
+        typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt)
+          ? value.updatedAt
+          : 0,
+    };
+  }
+  return history;
+}
+
+export function savePomodoroPlanHistory(history: PomodoroPlanHistory): boolean {
+  return write('pomodoro.planDays', history);
+}
+
 export function savePomodoroNotes(notes: PomodoroNotes): boolean {
-  return write('pomodoro.notes', notes);
+  const ok = write('pomodoro.notes', notes);
+  if (!ok) return false;
+  const history = loadPomodoroPlanHistory();
+  history[notes.planDate] = {
+    date: notes.planDate,
+    tasks: notes.tasks,
+    updatedAt: notes.updatedAt || Date.now(),
+  };
+  write('pomodoro.planDays', history);
+  return true;
+}
+
+/**
+ * 跨日结转：
+ * - 前一天的任务快照保留在 planDays 中（已完成/未完成都可在月历里查看）；
+ * - 已完成的任务不进入下一天；
+ * - 未完成任务继续保留（createdAt 不变，界面据此计算 DAYn）；
+ * - planDate 更新为今天。
+ */
+export function rolloverPomodoroPlan(today: string = isoDay()): PomodoroNotes {
+  const notes = loadPomodoroNotes();
+  if (notes.planDate >= today) return notes;
+
+  const now = Date.now();
+  const history = loadPomodoroPlanHistory();
+  history[notes.planDate] = {
+    date: notes.planDate,
+    tasks: notes.tasks,
+    updatedAt: now,
+  };
+  const carried = notes.tasks.filter((task) => !task.done);
+  const next: PomodoroNotes = {
+    ...notes,
+    planDate: today,
+    tasks: carried,
+    updatedAt: now,
+  };
+  savePomodoroPlanHistory(history);
+  savePomodoroNotes(next);
+  return next;
+}
+
+const POMODORO_DEMO_FLAG = 'cogniship:pomodoro-demo-v1';
+
+/**
+ * 一次性示例数据：当前月过去约 10 天的计划/完成情况与番茄统计、今天 3 个番茄，
+ * 以及 4 个今日计划（含 DAY2/DAY3 的结转未完成任务和 1 个已完成任务）。
+ * 只投放一次；写入失败不影响正常使用。
+ */
+export function seedPomodoroDemoData(): void {
+  try {
+    if (typeof localStorage === 'undefined' || localStorage.getItem(POMODORO_DEMO_FLAG)) return;
+    const now = new Date();
+    const today = isoDay(now);
+
+    let notes = loadPomodoroNotes();
+    if (notes.planDate < today) notes = rolloverPomodoroPlan(today);
+
+    const hasDemo = notes.tasks.some((task) => task.id.startsWith('demo-'));
+    if (!hasDemo) {
+      const at = (daysAgo: number, hour = 10) =>
+        new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, 0, 0).getTime();
+      const demoTasks: PomodoroPlanTask[] = [
+        { id: 'demo-day3', text: '复习英语单词 Unit 5', done: false, createdAt: at(2) },
+        { id: 'demo-day2', text: '整理上周的算法笔记', done: false, createdAt: at(1) },
+        { id: 'demo-today', text: '完成番茄钟页面改版', done: false, createdAt: at(0) },
+        { id: 'demo-done', text: '回顾今天的课堂笔记', done: true, createdAt: at(0, 9) },
+      ];
+      notes = {
+        ...notes,
+        planDate: today,
+        tasks: [...notes.tasks, ...demoTasks],
+        updatedAt: Date.now(),
+      };
+      savePomodoroNotes(notes);
+    }
+
+    const history = loadPomodoroPlanHistory();
+    const stats = loadPomodoroStats();
+    let addedSessions = 0;
+    let addedMinutes = 0;
+
+    const taskPool = [
+      '背 50 个英语单词',
+      '刷两篇阅读理解',
+      '整理线性代数错题',
+      '复习数据结构树章节',
+      '完成课程实验报告',
+      '看一节算法导论公开课',
+      '整理课堂笔记',
+      '运动 20 分钟',
+      '复盘今天的番茄钟记录',
+    ];
+
+    const pastDates: Date[] = [];
+    for (let day = 1; day < now.getDate(); day += 1) {
+      pastDates.push(new Date(now.getFullYear(), now.getMonth(), day));
+    }
+    const wanted = Math.min(10, pastDates.length);
+    const selected: Date[] = [];
+    for (let i = 0; i < wanted; i += 1) {
+      const index = Math.round((i * (pastDates.length - 1)) / Math.max(1, wanted - 1));
+      const date = pastDates[index];
+      if (date && !selected.some((item) => isoDay(item) === isoDay(date))) selected.push(date);
+    }
+
+    selected.forEach((date, index) => {
+      const iso = isoDay(date);
+      const sessions = 2 + ((date.getDate() + index) % 4);
+      const minutes = sessions * 25;
+      if (!stats.days[iso]) {
+        stats.days[iso] = { date: iso, sessions, minutes };
+        addedSessions += sessions;
+        addedMinutes += minutes;
+      }
+      if (!history[iso]) {
+        const base = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 10, 0, 0).getTime();
+        const carriedDay = new Date(
+          date.getFullYear(),
+          date.getMonth(),
+          date.getDate() - 1,
+          10,
+          0,
+          0,
+        ).getTime();
+        const first = taskPool[(date.getDate() + 1) % taskPool.length];
+        const second = taskPool[(date.getDate() + 4) % taskPool.length];
+        const third = taskPool[(date.getDate() + 7) % taskPool.length];
+        history[iso] = {
+          date: iso,
+          tasks: [
+            { id: `demo-hist-${iso}-1`, text: first, done: true, createdAt: base },
+            { id: `demo-hist-${iso}-2`, text: second, done: index % 3 !== 0, createdAt: carriedDay },
+            { id: `demo-hist-${iso}-3`, text: third, done: index % 2 === 0, createdAt: base },
+          ],
+          updatedAt: base + 8 * 60 * 60 * 1000,
+        };
+      }
+    });
+
+    if (!stats.days[today]) {
+      stats.days[today] = { date: today, sessions: 3, minutes: 75 };
+      addedSessions += 3;
+      addedMinutes += 75;
+    }
+
+    stats.totalSessions += addedSessions;
+    stats.totalMinutes += addedMinutes;
+    write('pomodoro.stats', stats);
+    write('pomodoro.planDays', history);
+    localStorage.setItem(POMODORO_DEMO_FLAG, '1');
+  } catch {
+    // 示例数据只是方便测试；写入失败不影响正常使用
+  }
 }
 
 export type PomodoroDisplay = 'analog' | 'digital';
@@ -234,6 +523,37 @@ export function loadPomodoroDisplay(): PomodoroDisplay {
 
 export function savePomodoroDisplay(display: PomodoroDisplay): boolean {
   return write('pomodoro.display', display);
+}
+
+// ---------- 番茄钟：白噪背景音偏好 ----------
+
+export interface PomodoroAmbient {
+  trackId: string;
+  /** 0..1 */
+  volume: number;
+}
+
+export const DEFAULT_POMODORO_AMBIENT: PomodoroAmbient = {
+  trackId: 'white-noise',
+  volume: 0.4,
+};
+
+export function loadPomodoroAmbient(): PomodoroAmbient {
+  const raw = read<Partial<PomodoroAmbient>>('pomodoro.ambient', {});
+  return {
+    trackId:
+      typeof raw.trackId === 'string' && raw.trackId
+        ? raw.trackId
+        : DEFAULT_POMODORO_AMBIENT.trackId,
+    volume:
+      typeof raw.volume === 'number' && Number.isFinite(raw.volume)
+        ? Math.min(1, Math.max(0, raw.volume))
+        : DEFAULT_POMODORO_AMBIENT.volume,
+  };
+}
+
+export function savePomodoroAmbient(ambient: PomodoroAmbient): boolean {
+  return write('pomodoro.ambient', ambient);
 }
 
 // ---------- 图片压缩 ----------
@@ -287,10 +607,14 @@ export type BackupKey =
   | 'profile'
   | 'calendar'
   | 'posts'
+  | 'blog.media'
+  | 'collections'
   | 'pomodoro.settings'
   | 'pomodoro.stats'
   | 'pomodoro.notes'
-  | 'pomodoro.display';
+  | 'pomodoro.planDays'
+  | 'pomodoro.display'
+  | 'pomodoro.ambient';
 
 export interface AppBackup {
   app: 'shizhou';
@@ -313,10 +637,14 @@ export function createBackup(): AppBackup {
       profile: loadProfile(),
       calendar: loadCalendar(),
       posts: loadPosts(),
+      'blog.media': loadBlogMedia(),
+      collections: loadCollections(),
       'pomodoro.settings': loadPomodoroSettings(),
       'pomodoro.stats': loadPomodoroStats(),
       'pomodoro.notes': loadPomodoroNotes(),
+      'pomodoro.planDays': loadPomodoroPlanHistory(),
       'pomodoro.display': loadPomodoroDisplay(),
+      'pomodoro.ambient': loadPomodoroAmbient(),
     },
   };
 }
@@ -331,10 +659,14 @@ export function restoreBackup(raw: unknown): { ok: true } | { ok: false; error: 
   const profile = data.profile;
   const calendar = data.calendar;
   const posts = data.posts;
+  const blogMediaRaw = data['blog.media'];
+  const collectionsRaw = data.collections;
   const settings = data['pomodoro.settings'];
   const stats = data['pomodoro.stats'];
   const notes = data['pomodoro.notes'];
+  const planDaysRaw = data['pomodoro.planDays'];
   const display = data['pomodoro.display'];
+  const ambient = data['pomodoro.ambient'];
 
   if (
     !isRecord(profile) ||
@@ -368,14 +700,64 @@ export function restoreBackup(raw: unknown): { ok: true } | { ok: false; error: 
     return { ok: false, error: '备份里的日历或心得条目格式不正确。' };
   }
 
+  const ambientOk =
+    ambient === undefined ||
+    (isRecord(ambient) &&
+      typeof ambient.trackId === 'string' &&
+      typeof ambient.volume === 'number' &&
+      Number.isFinite(ambient.volume));
+  if (!ambientOk) {
+    return { ok: false, error: '备份里的背景音设置格式不正确。' };
+  }
+
+  // planDays 是后加的字段：旧备份没有时按空历史恢复
+  if (planDaysRaw !== undefined && !isRecord(planDaysRaw)) {
+    return { ok: false, error: '备份里的每日计划历史格式不正确。' };
+  }
+  const planDays = planDaysRaw ?? {};
+
+  // blog.media 是后加的字段：旧备份没有时按空图片表恢复
+  if (
+    blogMediaRaw !== undefined &&
+    (!isRecord(blogMediaRaw) ||
+      Object.values(blogMediaRaw).some((value) => typeof value !== 'string'))
+  ) {
+    return { ok: false, error: '备份里的文章图片数据格式不正确。' };
+  }
+  const blogMedia = blogMediaRaw ?? {};
+
+  // collections 是后加的字段：旧备份没有它时按空收藏夹恢复
+  let collections: unknown[] = [];
+  if (collectionsRaw !== undefined) {
+    if (!Array.isArray(collectionsRaw)) {
+      return { ok: false, error: '备份里的收藏夹格式不正确。' };
+    }
+    const collectionsOk = collectionsRaw.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.id === 'string' &&
+        typeof item.name === 'string' &&
+        Array.isArray(item.postIds) &&
+        item.postIds.every((id) => typeof id === 'string'),
+    );
+    if (!collectionsOk) {
+      return { ok: false, error: '备份里的收藏夹格式不正确。' };
+    }
+    collections = collectionsRaw;
+  }
+
   const written = [
     write('profile', profile),
     write('calendar', calendar),
     write('posts', posts),
+    write('blog.media', blogMedia),
+    write('collections', collections),
     write('pomodoro.settings', settings),
     write('pomodoro.stats', stats),
     write('pomodoro.notes', notes),
+    write('pomodoro.planDays', planDays),
     write('pomodoro.display', display),
+    ...(ambient === undefined ? [] : [write('pomodoro.ambient', ambient)]),
   ];
   if (written.some((ok) => !ok)) {
     return { ok: false, error: '写入本地存储失败，可能是存储空间不足。请清理后重试。' };

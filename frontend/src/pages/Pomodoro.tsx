@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   DEFAULT_POMODORO_SETTINGS,
   isoDay,
+  loadPomodoroAmbient,
   loadPomodoroDisplay,
-  loadPomodoroNotes,
+  loadPomodoroPlanHistory,
+  rolloverPomodoroPlan,
+  savePomodoroAmbient,
   savePomodoroDisplay,
   savePomodoroNotes,
+  uid,
   type PomodoroDisplay,
   type PomodoroMode,
   type PomodoroNotes,
+  type PomodoroPlanTask,
   type PomodoroSettings,
 } from '../lib/localStore';
 import { MODE_LABEL, minutesOf, usePomodoroStore } from '../store/pomodoroStore';
@@ -20,10 +25,149 @@ const MODE_PHASE: Record<PomodoroMode, string> = {
   long: 'LONG BREAK',
 };
 
+type AmbienceId = 'white-noise' | 'rain' | 'sea-waves' | 'campfire' | 'forest-wind';
+type SoundIconKind = AmbienceId | 'volume';
+
+interface AmbienceTrack {
+  id: AmbienceId;
+  name: string;
+  hint: string;
+  src: string;
+}
+
+/**
+ * 白噪音源：
+ * - white-noise 来自 Wikimedia Commons（Public Domain，White noise.ogg 的 MP3 转码）
+ * - 其余来自 Mixkit（Sound Effects Free License，预听文件）
+ * 音源与许可记录在 public/audio/CREDITS.md。
+ */
+const AMBIENCE_TRACKS: AmbienceTrack[] = [
+  {
+    id: 'white-noise',
+    name: '白噪音',
+    hint: '平稳的宽带噪声，帮助屏蔽环境杂音',
+    src: '/audio/white-noise.mp3',
+  },
+  {
+    id: 'rain',
+    name: '雨声',
+    hint: '持续的长雨声，适合专注',
+    src: '/audio/rain.mp3',
+  },
+  {
+    id: 'sea-waves',
+    name: '海浪',
+    hint: '海浪拍打岩岸的声音',
+    src: '/audio/sea-waves.mp3',
+  },
+  {
+    id: 'campfire',
+    name: '篝火',
+    hint: '木柴燃烧的噼啪声',
+    src: '/audio/campfire.mp3',
+  },
+  {
+    id: 'forest-wind',
+    name: '森林风声',
+    hint: '欧洲森林的微风与鸟鸣',
+    src: '/audio/forest.mp3',
+  },
+];
+
+function SoundIcon({ kind, muted = false }: { kind: SoundIconKind; muted?: boolean }) {
+  const common = {
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.7,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+
+  if (kind === 'volume') {
+    return (
+      <svg {...common}>
+        <path d="M4 9.5v5h3.5l4.5 3.5v-12L7.5 9.5H4Z" />
+        {muted ? (
+          <path d="m15.5 10 4 4M19.5 10l-4 4" />
+        ) : (
+          <path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.3 6.6a8 8 0 0 1 0 10.8" />
+        )}
+      </svg>
+    );
+  }
+
+  if (kind === 'rain') {
+    return (
+      <svg {...common}>
+        <path d="M7.5 14.5a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.3 1.7A3.4 3.4 0 0 1 17.6 14.5H7.5Z" />
+        <path d="M8.5 17.5 7.5 20M12.5 17.5 11.5 20M16.5 17.5 15.5 20" />
+      </svg>
+    );
+  }
+
+  if (kind === 'sea-waves') {
+    return (
+      <svg {...common}>
+        <path d="M3 9.5c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+        <path d="M3 14.5c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+      </svg>
+    );
+  }
+
+  if (kind === 'campfire') {
+    return (
+      <svg {...common}>
+        <path d="M12 3.5c1.3 2.7 4 4.1 4 7.4a4 4 0 0 1-8 0c0-1.2.4-2.2 1-3 .3 1 .8 1.6 1.5 2 .2-2.3.8-4.6 1.5-6.4Z" />
+        <path d="M6.5 20.5 12 18l5.5 2.5" />
+      </svg>
+    );
+  }
+
+  if (kind === 'forest-wind') {
+    return (
+      <svg {...common}>
+        <path d="M12 3 7.5 10h2.8L6.5 15.5H11V20h2v-4.5h4.5L14.7 10h2.8L12 3Z" />
+      </svg>
+    );
+  }
+
+  // 白噪音：起伏的声波线
+  return (
+    <svg {...common}>
+      <path d="M3 12h2l1.6-5 2.2 11 2.2-8 1.8 5 1.4-3H21" />
+    </svg>
+  );
+}
+
 function clampMinutes(value: number, fallback: number, max: number): number {
   const rounded = Math.round(value);
   if (!Number.isFinite(rounded) || rounded <= 0) return fallback;
   return Math.min(max, rounded);
+}
+
+/** 任务创建日到指定日期（本地日历）是第几天：当天 DAY1、次日 DAY2… */
+function planDayNumber(createdAt: number, dateIso: string): number {
+  const created = new Date(createdAt);
+  const [year, month, day] = dateIso.split('-').map(Number);
+  const target = new Date(year, (month || 1) - 1, day || 1);
+  const a = new Date(created.getFullYear(), created.getMonth(), created.getDate()).getTime();
+  const diff = Math.round((target.getTime() - a) / 86_400_000);
+  return Math.max(1, diff + 1);
+}
+
+function GripIcon() {
+  return (
+    <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
+      {[3, 8, 13].map((cy) => (
+        <g key={cy}>
+          <circle cx="2" cy={cy} r="1.2" />
+          <circle cx="8" cy={cy} r="1.2" />
+        </g>
+      ))}
+    </svg>
+  );
 }
 
 /* ============================================================
@@ -292,7 +436,7 @@ export default function Pomodoro() {
   const applySettings = usePomodoroStore((state) => state.applySettings);
 
   const [display, setDisplay] = useState<PomodoroDisplay>(() => loadPomodoroDisplay());
-  const [notes, setNotes] = useState<PomodoroNotes>(() => loadPomodoroNotes());
+  const [notes, setNotes] = useState<PomodoroNotes>(() => rolloverPomodoroPlan());
   const [savedAt, setSavedAt] = useState(0);
   const [editingSettings, setEditingSettings] = useState(false);
   const [draft, setDraft] = useState<PomodoroSettings>(settings);
@@ -300,24 +444,233 @@ export default function Pomodoro() {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
   });
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
+
+  // —— 白噪背景音播放器 ——
+  const [ambient, setAmbient] = useState(() => {
+    const saved = loadPomodoroAmbient();
+    const track = AMBIENCE_TRACKS.find((item) => item.id === saved.trackId) ?? AMBIENCE_TRACKS[0];
+    return { trackId: track.id, volume: saved.volume };
+  });
+  const [ambientPlaying, setAmbientPlaying] = useState(false);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const playOnLoadRef = useRef(false);
+  const activeAmbient =
+    AMBIENCE_TRACKS.find((item) => item.id === ambient.trackId) ?? AMBIENCE_TRACKS[0];
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio) audio.volume = ambient.volume;
+  }, [ambient.volume]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => savePomodoroAmbient(ambient), 200);
+    return () => window.clearTimeout(timer);
+  }, [ambient]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.load();
+    if (playOnLoadRef.current) {
+      playOnLoadRef.current = false;
+      const promise = audio.play();
+      if (promise) {
+        promise
+          .then(() => setAmbientPlaying(true))
+          .catch(() => setAmbientPlaying(false));
+      }
+    }
+  }, [activeAmbient.id]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => {
+      audio?.pause();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!volumeOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.shz-volume')) return;
+      setVolumeOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [volumeOpen]);
+
+  const toggleAmbient = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (ambientPlaying) {
+      audio.pause();
+      setAmbientPlaying(false);
+      return;
+    }
+    audio.loop = true;
+    void audio
+      .play()
+      .then(() => setAmbientPlaying(true))
+      .catch(() => setAmbientPlaying(false));
+  };
+
+  const handleTrackClick = (id: AmbienceId) => {
+    setVolumeOpen(false);
+    if (id === ambient.trackId) {
+      toggleAmbient();
+      return;
+    }
+    playOnLoadRef.current = true;
+    setAmbient((prev) => ({ ...prev, trackId: id }));
+  };
+
+  const setAmbientVolume = (volume: number) => {
+    setAmbient((prev) => ({ ...prev, volume: Math.min(1, Math.max(0, volume)) }));
+  };
+
+  const submitPlan = () => {
+    const texts = notes.plan
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (!texts.length) return;
+    const stamp = Date.now();
+    const created = texts.map((text, index) => ({
+      id: uid(),
+      text,
+      done: false,
+      createdAt: stamp + index,
+    }));
+    setNotes((prev) => ({
+      ...prev,
+      plan: '',
+      tasks: [...prev.tasks, ...created],
+      updatedAt: stamp,
+    }));
+  };
+
+  const togglePlanTask = (id: string) => {
+    setNotes((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((task) =>
+        task.id === id ? { ...task, done: !task.done } : task,
+      ),
+      updatedAt: Date.now(),
+    }));
+  };
+
+  const removePlanTask = (id: string) => {
+    if (!notes.tasks.some((task) => task.id === id)) return;
+    const next: PomodoroNotes = {
+      ...notes,
+      tasks: notes.tasks.filter((task) => task.id !== id),
+      updatedAt: Date.now(),
+    };
+    setNotes(next);
+    savePomodoroNotes(next);
+    setDraggingTaskId((prev) => (prev === id ? null : prev));
+    setDragOverTaskId((prev) => (prev === id ? null : prev));
+  };
+
+  const sortedPlanTasks = useMemo(
+    () => [...notes.tasks.filter((task) => !task.done), ...notes.tasks.filter((task) => task.done)],
+    [notes.tasks],
+  );
+
+  const reorderPlanTasks = (sourceId: string, targetId: string, after: boolean) => {
+    setNotes((prev) => {
+      const open = prev.tasks.filter((task) => !task.done);
+      const done = prev.tasks.filter((task) => task.done);
+      const source = open.find((task) => task.id === sourceId);
+      const target = open.find((task) => task.id === targetId);
+      if (!source || !target || source.id === target.id) return prev;
+      const rest = open.filter((task) => task.id !== sourceId);
+      const targetIndex = rest.findIndex((task) => task.id === targetId);
+      if (targetIndex < 0) return prev;
+      const insertAt = targetIndex + (after ? 1 : 0);
+      const nextOpen = [...rest.slice(0, insertAt), source, ...rest.slice(insertAt)];
+      return { ...prev, tasks: [...nextOpen, ...done], updatedAt: Date.now() };
+    });
+  };
+
+  const handlePlanDragStart = (event: DragEvent<HTMLSpanElement>, task: PomodoroPlanTask) => {
+    if (task.done) {
+      event.preventDefault();
+      return;
+    }
+    setDraggingTaskId(task.id);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', task.id);
+    try {
+      const row = event.currentTarget.closest('.shz-plan-tag');
+      if (row) event.dataTransfer.setDragImage(row, 16, 20);
+    } catch {
+      // 某些浏览器不支持自定义拖拽影像，不影响排序
+    }
+  };
+
+  const handlePlanDragOver = (event: DragEvent<HTMLLIElement>, task: PomodoroPlanTask) => {
+    if (!draggingTaskId || task.done) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDragOverTaskId((prev) => (prev === task.id ? prev : task.id));
+  };
+
+  const handlePlanDrop = (event: DragEvent<HTMLLIElement>, task: PomodoroPlanTask) => {
+    event.preventDefault();
+    const sourceId = event.dataTransfer.getData('text/plain') || draggingTaskId;
+    if (sourceId && sourceId !== task.id && !task.done) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const after = event.clientY > rect.top + rect.height / 2;
+      reorderPlanTasks(sourceId, task.id, after);
+    }
+    setDraggingTaskId(null);
+    setDragOverTaskId(null);
+  };
+
+  const handlePlanDragEnd = () => {
+    setDraggingTaskId(null);
+    setDragOverTaskId(null);
+  };
 
   const now = useNow();
   const weather = useWeather();
+  const today = isoDay();
 
   useEffect(() => {
+    if (notes.planDate < today) return;
     const timer = window.setTimeout(() => {
       savePomodoroNotes({ ...notes, updatedAt: Date.now() });
       setSavedAt(Date.now());
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [notes]);
+  }, [notes, today]);
+
+  useEffect(() => {
+    if (notes.planDate >= today) return;
+    const timer = window.setTimeout(() => {
+      const next = rolloverPomodoroPlan(today);
+      setNotes(next);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [today, notes.planDate]);
+
+  const planHistory = loadPomodoroPlanHistory();
+  const openPlanTasks = sortedPlanTasks.filter((task) => !task.done);
+  const openRanks = new Map<string, number>();
+  openPlanTasks.forEach((task, index) => {
+    openRanks.set(task.id, index + 1);
+  });
 
   const total = minutesOf(mode, settings) * 60;
   const progress = total > 0 ? 1 - remaining / total : 0;
   const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
   const ss = String(remaining % 60).padStart(2, '0');
 
-  const today = isoDay();
   const todayRecord = stats.days[today];
 
   const greeting = greetingOf(now.getHours());
@@ -409,6 +762,146 @@ export default function Pomodoro() {
             </div>
           </div>
 
+          {/* 左侧：已提交的今日计划标签 */}
+          <aside className="shz-plan" aria-label="今日计划">
+            <span className="shz-flat__eyebrow">TODAY / 今日计划</span>
+            {sortedPlanTasks.length === 0 ? (
+              <p className="shz-plan__empty">提交今日计划后显示在这里</p>
+            ) : (
+              <ul className="shz-plan__list">
+                {sortedPlanTasks.map((task) => {
+                  const rank = openRanks.get(task.id);
+                  const dayNumber = planDayNumber(task.createdAt, today);
+                  const tagClasses = [
+                    'shz-plan-tag',
+                    task.done ? 'is-done' : '',
+                    draggingTaskId === task.id ? 'is-dragging' : '',
+                    dragOverTaskId === task.id && !task.done ? 'is-drag-over' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
+
+                  return (
+                    <li
+                      key={task.id}
+                      className={tagClasses}
+                      data-task-id={task.id}
+                      onDragOver={(event) => handlePlanDragOver(event, task)}
+                      onDrop={(event) => handlePlanDrop(event, task)}
+                    >
+                      <span
+                        className={`shz-plan-tag__grip${task.done ? ' is-disabled' : ''}`}
+                        draggable={!task.done}
+                        onDragStart={(event) => handlePlanDragStart(event, task)}
+                        onDragEnd={handlePlanDragEnd}
+                        title={
+                          task.done
+                            ? '已完成的任务固定在底部'
+                            : '拖动调整优先级（越靠上优先级越高）'
+                        }
+                      >
+                        <GripIcon />
+                      </span>
+
+                      <div className="shz-plan-tag__body">
+                        <span className="shz-plan-tag__text">{task.text}</span>
+                        <span className="shz-plan-tag__meta">
+                          {!task.done && rank != null && (
+                            <span className="shz-plan-tag__priority">P{rank}</span>
+                          )}
+                          <span className="shz-plan-tag__day">DAY{dayNumber}</span>
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="shz-plan-tag__check"
+                        aria-pressed={task.done}
+                        aria-label={task.done ? `取消完成：${task.text}` : `标记完成：${task.text}`}
+                        title={task.done ? '取消完成' : '标记完成'}
+                        onClick={() => togglePlanTask(task.id)}
+                      >
+                        {task.done ? '✓' : ''}
+                      </button>
+                      <button
+                        type="button"
+                        className="shz-plan-tag__delete"
+                        aria-label={`删除计划：${task.text}`}
+                        title="删除"
+                        onClick={() => removePlanTask(task.id)}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </aside>
+
+          {/* 白噪背景音：五种音轨图标 + 音量喇叭 */}
+          <div className="shz-soundrail" role="group" aria-label="白噪背景音">
+            <audio
+              ref={audioRef}
+              src={activeAmbient.src}
+              loop
+              preload="none"
+              hidden
+              onError={() => setAmbientPlaying(false)}
+            />
+            {AMBIENCE_TRACKS.map((track) => {
+              const active = track.id === activeAmbient.id;
+              const playing = active && ambientPlaying;
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  className={`shz-soundrail__icon${active ? ' is-active' : ''}${playing ? ' is-playing' : ''}`}
+                  aria-pressed={active}
+                  aria-label={
+                    active
+                      ? ambientPlaying
+                        ? `暂停${track.name}`
+                        : `继续播放${track.name}`
+                      : `播放${track.name}`
+                  }
+                  title={`${track.name} · ${track.hint}`}
+                  data-label={track.name}
+                  onClick={() => handleTrackClick(track.id)}
+                >
+                  <SoundIcon kind={track.id} />
+                </button>
+              );
+            })}
+            <span className="shz-soundrail__sep" aria-hidden="true" />
+            <div className="shz-volume">
+              <button
+                type="button"
+                className={`shz-soundrail__icon${volumeOpen ? ' is-open' : ''}`}
+                aria-label="调节背景音音量"
+                aria-expanded={volumeOpen}
+                title="音量"
+                data-label="音量"
+                onClick={() => setVolumeOpen((open) => !open)}
+              >
+                <SoundIcon kind="volume" muted={ambient.volume === 0} />
+              </button>
+              {volumeOpen && (
+                <div className="shz-volpop" role="group" aria-label="背景音音量">
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={ambient.volume}
+                    onChange={(event) => setAmbientVolume(Number(event.target.value))}
+                    aria-label="背景音音量"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
           <div className="shz-flat__stage">
             {/* 侧边：当前时间 / 问候 / 天气 */}
             <aside className="shz-ambient">
@@ -470,16 +963,30 @@ export default function Pomodoro() {
             <span className="shz-flat__hint">{savedAt > 0 ? '已自动保存' : '自动保存'}</span>
           </div>
           <div className="shz-flat__fields">
-            <label>
-              <span className="shz-flat__label">今日计划</span>
+            <div className="shz-plan-entry">
+              <div className="shz-plan-entry__head">
+                <label htmlFor="shz-today-plan" className="shz-flat__label">
+                  今日计划
+                </label>
+                <button
+                  type="button"
+                  className="shz-plan-submit"
+                  onClick={submitPlan}
+                  disabled={!notes.plan.trim()}
+                  title="按行拆分为左侧计划标签"
+                >
+                  提交
+                </button>
+              </div>
               <textarea
+                id="shz-today-plan"
                 className="shz-flat__input"
                 rows={3}
                 value={notes.plan}
                 onChange={(event) => setNotes((prev) => ({ ...prev, plan: event.target.value }))}
-                placeholder="今天想推进哪几件事？"
+                placeholder="每行一条计划，提交后显示在左侧"
               />
-            </label>
+            </div>
             <label>
               <span className="shz-flat__label">目前进度</span>
               <textarea
@@ -623,8 +1130,26 @@ export default function Pomodoro() {
                 {day}
               </span>
             ))}
-            {monthCells.map((cell) => {
-              const sessions = stats.days[cell.iso]?.sessions ?? 0;
+            {monthCells.map((cell, index) => {
+              const dayRecord = stats.days[cell.iso];
+              const sessions = dayRecord?.sessions ?? 0;
+              const dayMinutes = dayRecord?.minutes ?? 0;
+              const dayTasks =
+                cell.iso === today
+                  ? sortedPlanTasks
+                  : [...(planHistory[cell.iso]?.tasks ?? [])].sort(
+                      (a, b) => Number(a.done) - Number(b.done),
+                    );
+              const doneCount = dayTasks.filter((task) => task.done).length;
+              const isoParts = cell.iso.split('-').map(Number);
+              const dayLabel = `${isoParts[1] || 1}月${isoParts[2] || 1}日`;
+              const column = index % 7;
+              const cellClass = [
+                'shz-flat__daycell',
+                column <= 1 ? 'is-pop-start' : column >= 5 ? 'is-pop-end' : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
               const classes = [
                 'shz-flat__day',
                 cell.inMonth ? '' : 'is-out',
@@ -633,18 +1158,50 @@ export default function Pomodoro() {
               ]
                 .filter(Boolean)
                 .join(' ');
+              const titleParts = [
+                cell.iso,
+                `计划 ${doneCount}/${dayTasks.length} 完成`,
+                sessions > 0
+                  ? `${sessions} 个番茄 · ${formatMinutes(dayMinutes)}`
+                  : '未使用番茄钟',
+              ];
               return (
-                <span
-                  key={cell.iso}
-                  className={classes}
-                  title={
-                    sessions > 0
-                      ? `${cell.iso} · ${sessions} 个番茄 · ${formatMinutes(stats.days[cell.iso]?.minutes ?? 0)}`
-                      : `${cell.iso} · 未使用`
-                  }
-                >
-                  {cell.day}
-                </span>
+                <div key={cell.iso} className={cellClass}>
+                  <button type="button" className={classes} title={titleParts.join(' · ')}>
+                    {cell.day}
+                  </button>
+                  <div className="shz-flat__daypop" role="tooltip">
+                    <div className="shz-flat__daypop-head">
+                      <span className="shz-flat__daypop-date">{dayLabel}</span>
+                      <span className="shz-flat__daypop-stats">
+                        {sessions > 0
+                          ? `${sessions} 个番茄 · ${formatMinutes(dayMinutes)}`
+                          : '暂无番茄'}
+                      </span>
+                    </div>
+                    {dayTasks.length === 0 ? (
+                      <p className="shz-flat__daypop-empty">这一天没有计划记录</p>
+                    ) : (
+                      <ul className="shz-flat__daypop-list">
+                        {dayTasks.map((task) => (
+                          <li key={task.id} className={task.done ? 'is-done' : ''}>
+                            <span className="shz-flat__daypop-mark" aria-hidden="true">
+                              {task.done ? '✓' : '○'}
+                            </span>
+                            <span className="shz-flat__daypop-text">{task.text}</span>
+                            <span className="shz-flat__daypop-day">
+                              DAY{planDayNumber(task.createdAt, cell.iso)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="shz-flat__daypop-summary">
+                      计划 {doneCount}/{dayTasks.length} 完成 · 番茄 {sessions} 个
+                      {dayMinutes > 0 ? ` · 专注 ${formatMinutes(dayMinutes)}` : ''}
+                    </p>
+                  </div>
+                </div>
               );
             })}
           </div>

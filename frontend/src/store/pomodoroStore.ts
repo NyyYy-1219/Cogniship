@@ -6,11 +6,16 @@ import {
   recordPomodoro,
   savePomodoroSession,
   savePomodoroSettings,
+  seedPomodoroDemoData,
   type PomodoroMode,
   type PomodoroSettings,
   type PomodoroStats,
 } from '../lib/localStore';
 import { playChime } from '../utils/chime';
+
+// 首次加载时投放一份示例数据（本月每日计划/番茄统计 + 今日结转任务），
+// 必须在创建 store 前执行，store 初始化时才能读到带示例数据的统计。
+seedPomodoroDemoData();
 
 export const MODE_LABEL: Record<PomodoroMode, string> = {
   focus: '专注',

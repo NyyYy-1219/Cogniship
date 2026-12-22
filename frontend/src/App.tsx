@@ -11,7 +11,8 @@ const Home = lazy(() => import('./pages/Home'));
 const Pomodoro = lazy(() => import('./pages/Pomodoro'));
 const Calendar = lazy(() => import('./pages/Calendar'));
 const Blog = lazy(() => import('./pages/Blog'));
-const GalleryPage = lazy(() => import('./pages/GalleryPage'));
+const BlogPostPage = lazy(() => import('./pages/BlogPostPage'));
+const BlogPostEditor = lazy(() => import('./pages/BlogPostEditor'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const GoalDetail = lazy(() => import('./pages/GoalDetail'));
 const Logs = lazy(() => import('./pages/Logs'));
@@ -69,7 +70,9 @@ export default function App() {
             <Route path="pomodoro" element={loadable(<Pomodoro />)} />
             <Route path="calendar" element={loadable(<Calendar />)} />
             <Route path="blog" element={loadable(<Blog />)} />
-            <Route path="gallery" element={loadable(<GalleryPage />)} />
+            <Route path="blog/new" element={loadable(<BlogPostEditor />)} />
+            <Route path="blog/:postId/edit" element={loadable(<BlogPostEditor />)} />
+            <Route path="blog/:postId" element={loadable(<BlogPostPage />)} />
 
             {/* 需要登录才能用的旧工作台功能 */}
             <Route element={<ProtectedRoute />}>

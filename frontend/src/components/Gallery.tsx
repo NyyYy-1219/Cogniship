@@ -2,18 +2,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface GalleryItem {
   id: string;
-  /** 没有图片时传 null，渲染成占位模板 */
-  src: string | null;
+  /** 只渲染真实作品图；不再生成占位块 */
+  src: string;
   title: string;
   meta?: string;
-  /** 占位模板的样式变体 0..3 */
-  variant?: number;
+  /** 作品图是否被点亮红心 */
+  hearted?: boolean;
 }
 
-/** 占位块的宽高比，让瀑布流有节奏感 */
-const PLACEHOLDER_RATIO = ['4 / 3', '3 / 4', '1 / 1', '5 / 4'];
+interface GalleryProps {
+  items: GalleryItem[];
+  /** 传入后每张图右上角出现红心按钮（画廊与灯箱都会联动） */
+  onToggleHeart?: (id: string) => void;
+}
 
-export default function Gallery({ items }: { items: GalleryItem[] }) {
+export default function Gallery({ items, onToggleHeart }: GalleryProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
 
@@ -22,8 +25,7 @@ export default function Gallery({ items }: { items: GalleryItem[] }) {
     (delta: number) => {
       setOpenIndex((current) => {
         if (current === null) return current;
-        const next = (current + delta + items.length) % items.length;
-        return next;
+        return (current + delta + items.length) % items.length;
       });
     },
     [items.length],
@@ -83,32 +85,36 @@ export default function Gallery({ items }: { items: GalleryItem[] }) {
     <>
       <div className="shz-gal" ref={gridRef}>
         {items.map((item, index) => (
-          <button
-            key={item.id}
-            type="button"
-            className="shz-gal__item"
-            style={{ transitionDelay: `${Math.min(index, 12) * 45}ms` }}
-            onClick={() => setOpenIndex(index)}
-            aria-label={`查看大图：${item.title}`}
-          >
-            <span className="shz-gal__frame">
-              {item.src ? (
+          <div key={item.id} className="shz-gal__slot">
+            <button
+              type="button"
+              className="shz-gal__item"
+              style={{ transitionDelay: `${Math.min(index, 12) * 45}ms` }}
+              onClick={() => setOpenIndex(index)}
+              aria-label={`查看大图：${item.title}`}
+            >
+              <span className="shz-gal__frame">
                 <img className="shz-gal__img" src={item.src} alt={item.title} loading="lazy" />
-              ) : (
-                <span
-                  className={`shz-gal__ph shz-gal__ph--${item.variant ?? index % 4}`}
-                  style={{ aspectRatio: PLACEHOLDER_RATIO[(item.variant ?? index) % 4] }}
-                >
-                  <b>{String(index + 1).padStart(2, '0')}</b>
-                  <span>作品位</span>
+                <span className="shz-gal__veil">
+                  <b>{item.title}</b>
+                  {item.meta && <i>{item.meta}</i>}
                 </span>
-              )}
-              <span className="shz-gal__veil">
-                <b>{item.title}</b>
-                {item.meta && <i>{item.meta}</i>}
               </span>
-            </span>
-          </button>
+            </button>
+
+            {onToggleHeart && (
+              <button
+                type="button"
+                className={`shz-gal__heart${item.hearted ? ' is-hearted' : ''}`}
+                aria-pressed={Boolean(item.hearted)}
+                aria-label={item.hearted ? `取消红心：${item.title}` : `点亮红心：${item.title}`}
+                title={item.hearted ? '取消红心' : '点亮红心'}
+                onClick={() => onToggleHeart(item.id)}
+              >
+                {item.hearted ? '♥' : '♡'}
+              </button>
+            )}
+          </div>
         ))}
       </div>
 
@@ -126,16 +132,7 @@ export default function Gallery({ items }: { items: GalleryItem[] }) {
               ←
             </button>
 
-            {current.src ? (
-              <img className="shz-lightbox2__img" src={current.src} alt={current.title} />
-            ) : (
-              <div
-                className={`shz-lightbox2__ph shz-gal__ph shz-gal__ph--${current.variant ?? idx % 4}`}
-              >
-                <b>作品位</b>
-                <span>还没有上传作品图，去学习日历里补一张</span>
-              </div>
-            )}
+            <img className="shz-lightbox2__img" src={current.src} alt={current.title} />
 
             <button
               type="button"
@@ -152,6 +149,17 @@ export default function Gallery({ items }: { items: GalleryItem[] }) {
               <span className="shz-lightbox2__count">
                 {idx + 1} / {items.length}
               </span>
+              {onToggleHeart && (
+                <button
+                  type="button"
+                  className={`shz-lightbox2__heart${current.hearted ? ' is-hearted' : ''}`}
+                  aria-pressed={Boolean(current.hearted)}
+                  aria-label={current.hearted ? '取消红心' : '点亮红心'}
+                  onClick={() => onToggleHeart(current.id)}
+                >
+                  {current.hearted ? '♥' : '♡'}
+                </button>
+              )}
               <button type="button" className="shz-lightbox2__close" onClick={close} aria-label="关闭">
                 ×
               </button>

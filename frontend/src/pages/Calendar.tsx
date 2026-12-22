@@ -10,6 +10,7 @@ import {
 } from '../lib/localStore';
 import { NumTag } from '../components/Decor';
 import { formatMinutes } from '../utils/format';
+import { exportMonthCalendarImage } from '../utils/calendarExport';
 import { usePomodoroStore } from '../store/pomodoroStore';
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
@@ -55,6 +56,8 @@ export default function Calendar() {
   const [image, setImage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [dragging, setDragging] = useState(false);
   const [lightbox, setLightbox] = useState<CalendarEntry | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -121,6 +124,31 @@ export default function Calendar() {
     const date = new Date();
     setCursor({ year: date.getFullYear(), month: date.getMonth() });
     setSelected(isoDay(date));
+  };
+
+  const handleExport = async () => {
+    if (exporting) return;
+    setExportError('');
+    setExporting(true);
+    try {
+      const monthEntries = entries.filter((entry) => {
+        const [year, month] = entry.date.split('-').map(Number);
+        return year === cursor.year && month === cursor.month + 1;
+      });
+      const activeDays = new Set(monthEntries.map((entry) => entry.date)).size;
+      await exportMonthCalendarImage({
+        year: cursor.year,
+        month: cursor.month,
+        days,
+        today,
+        totalEntries: monthCount,
+        activeDays,
+      });
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : '导出失败，请稍后重试');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const pickDay = (iso: string, month: number, year: number) => {
@@ -216,10 +244,25 @@ export default function Calendar() {
             今天
           </button>
           <span className="shz-chip">本月 {monthCount} 条</span>
+          <button
+            type="button"
+            className="shz-btn shz-btn--ghost shz-btn--sm shz-photo__export"
+            onClick={handleExport}
+            disabled={exporting}
+            title="导出当前月份的作品日历图（PNG）"
+          >
+            {exporting ? '导出中…' : '导出日历图'}
+          </button>
           <button type="button" className="shz-cal__nav" onClick={() => shiftMonth(1)} aria-label="下个月">
             →
           </button>
         </div>
+
+        {exportError && (
+          <div className="shz-alert" role="alert" style={{ marginBottom: 12 }}>
+            {exportError}
+          </div>
+        )}
 
         <div className="shz-photo__grid">
           {WEEKDAYS.map((day) => (
@@ -266,9 +309,6 @@ export default function Calendar() {
           })}
         </div>
 
-        <p className="shz-photo__legend">
-          格子里的图片就是当天上传的作品封面；有数字角标表示当天有多条成果。
-        </p>
       </section>
 
       {/* ========== 选中日期：上传 + 成果 ========== */}
@@ -345,7 +385,6 @@ export default function Calendar() {
               </button>
             </div>
 
-            <p className="shz-upload__hint">也可以把图片直接拖到这个框里。</p>
             {error && <div className="shz-alert">{error}</div>}
           </form>
         </section>
@@ -361,8 +400,11 @@ export default function Calendar() {
           ) : (
             <div className="shz-entry-list">
               {dayEntries.map((entry) => (
-                <article key={entry.id} className="shz-entry">
-                  {entry.image ? (
+                <article
+                  key={entry.id}
+                  className={`shz-entry${entry.image ? '' : ' shz-entry--text'}`}
+                >
+                  {entry.image && (
                     <button
                       type="button"
                       className="shz-entry__thumbwrap"
@@ -371,8 +413,6 @@ export default function Calendar() {
                     >
                       <img className="shz-entry__thumb" src={entry.image} alt={entry.title} loading="lazy" />
                     </button>
-                  ) : (
-                    <div className="shz-entry__thumbwrap shz-entry__thumbwrap--empty">无图</div>
                   )}
 
                   <div className="shz-entry__body">
