@@ -22,8 +22,12 @@ import {
   type Profile,
 } from '../lib/localStore';
 import { createDemoPosts, DEMO_SEED_FLAG } from '../lib/demoPosts';
+import { isSeedAccountActive } from '../lib/localAuth';
+import { useAuthStore } from '../store/authStore';
 import RollingNumber from '../components/RollingNumber';
 import Gallery, { type GalleryItem } from '../components/Gallery';
+import MomentsHoldButton from '../components/MomentsHoldButton';
+import UserAvatarIcon from '../components/UserAvatarIcon';
 import Markdown from '../components/Markdown';
 import { markdownToPlain } from '../utils/markdown';
 import { NumTag } from '../components/Decor';
@@ -47,6 +51,9 @@ function excerptOf(content: string, limit = 150): string {
   const flat = content.replace(/\s+/g, ' ').trim();
   return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
 }
+
+/** 随手记折叠高度，与 .shz-dyn__note.is-collapsed 的 max-height 对应 */
+const NOTE_COLLAPSED_EM = 5.4;
 
 /**
  * 模糊匹配：不区分大小写，支持子串与「按顺序跳过字符」的子序列匹配。
@@ -141,6 +148,7 @@ export default function Blog() {
   const [posts, setPosts] = useState<BlogPost[]>(() => {
     const existing = loadPosts();
     if (existing.length > 0) return existing;
+    if (!isSeedAccountActive()) return existing;
     try {
       if (localStorage.getItem(DEMO_SEED_FLAG)) return existing;
       const demo = createDemoPosts();
@@ -152,12 +160,16 @@ export default function Blog() {
     }
   });
   const navigate = useNavigate();
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const username = useAuthStore((state) => state.username);
   const [modal, setModal] = useState<ModalState>(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<SpaceTab>('feed');
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTag = searchParams.get('tag');
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
+  const [overflowingNotes, setOverflowingNotes] = useState<Record<string, boolean>>({});
+  const noteBodyRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [backupMsg, setBackupMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -309,6 +321,46 @@ export default function Blog() {
     () => (activeTag ? searchedPosts.filter((post) => post.tags.includes(activeTag)) : searchedPosts),
     [searchedPosts, activeTag],
   );
+
+  // 随手记：只在真实内容高度超过折叠高度时显示「展开」按钮。
+  useEffect(() => {
+    if (tab !== 'feed') return;
+    const measure = () => {
+      setOverflowingNotes((prev) => {
+        const next: Record<string, boolean> = {};
+        let changed = false;
+        for (const post of feedPosts) {
+          if (post.kind !== 'note') continue;
+          const body = noteBodyRefs.current[post.id];
+          if (!body) continue;
+          const fontSize = parseFloat(getComputedStyle(body).fontSize) || 14;
+          const overflow = body.scrollHeight > fontSize * NOTE_COLLAPSED_EM + 1;
+          next[post.id] = overflow;
+          if (prev[post.id] !== overflow) changed = true;
+        }
+        if (!changed) {
+          const prevKeys = Object.keys(prev);
+          if (prevKeys.length === Object.keys(next).length) return prev;
+        }
+        return next;
+      });
+    };
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    for (const post of feedPosts) {
+      if (post.kind !== 'note') continue;
+      const body = noteBodyRefs.current[post.id];
+      if (body) observer?.observe(body);
+    }
+    const frame = window.requestAnimationFrame(measure);
+    window.addEventListener('resize', measure);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [feedPosts, tab]);
 
   const selectedCollection =
     collections.find((collection) => collection.id === activeCollectionId) ??
@@ -672,12 +724,6 @@ export default function Blog() {
   };
 
   const handleClearAll = () => {
-    if (
-      !window.confirm('确定清空全部本地数据吗？资料、学习日历、心得和番茄统计都会被删除，且无法恢复。')
-    ) {
-      return;
-    }
-    if (!window.confirm('再确认一次：真的要清空吗？')) return;
     clearAllLocalData();
     window.location.reload();
   };
@@ -700,7 +746,10 @@ export default function Blog() {
     setBackupMsg({ kind: 'ok', text: `已载入 ${fresh.length} 条示例文章。` });
   };
 
-  const initial = (profile.name || '识').slice(0, 1);
+  const displayName = isAuthenticated
+    ? profile.name.trim() || username || '识舟人'
+    : '识舟人';
+  const bio = profile.bio.trim();
 
   // —— 汇总数据：个人主页顶部与侧栏都会用到 ——
   const today = isoDay();
@@ -813,21 +862,19 @@ export default function Blog() {
       {/* 头像 + 身份 + 数据 + 操作 */}
       <header className="shz-space__head">
         <div className="shz-space__avatar">
-          {profile.avatar ? (
-            <img src={profile.avatar} alt={profile.name || '头像'} />
+          {isAuthenticated && profile.avatar ? (
+            <img src={profile.avatar} alt={displayName} />
           ) : (
-            initial
+            <UserAvatarIcon className="shz-user-icon" />
           )}
         </div>
 
         <div className="shz-space__intro">
           <div className="shz-space__name-row">
-            <h1 className="shz-space__name">{profile.name || '还没有名字的航海者'}</h1>
+            <h1 className="shz-space__name">{displayName}</h1>
             <span className="shz-space__badge">STUDY LOG</span>
           </div>
-          <p className="shz-space__bio">
-            {profile.bio || '写一句介绍自己吧——在学什么、想成为什么样的人。'}
-          </p>
+          {bio && <p className="shz-space__bio">{bio}</p>}
           <div className="shz-space__stats">
             <div>
               <b>
@@ -937,7 +984,7 @@ export default function Blog() {
                   type="search"
                   value={feedQuery}
                   onChange={(event) => setFeedQuery(event.target.value)}
-                  placeholder="模糊搜索动态：标题 / 正文 / 标签"
+                  placeholder="搜索动态"
                   aria-label="模糊搜索动态"
                 />
                 {feedQuery && (
@@ -953,7 +1000,7 @@ export default function Blog() {
 
               {sorted.length === 0 ? (
                 <div className="shz-empty">
-                  还没有动态。第一篇不需要写得完美，先把今天学到的那一点写清楚就够了。
+                  还没有动态
                   <div
                     style={{
                       marginTop: 12,
@@ -1015,6 +1062,7 @@ export default function Blog() {
                     const isNote = post.kind === 'note';
                     const kindLabel = isNote ? '随手记' : '长文章';
                     const expanded = !!expandedNotes[post.id];
+                    const overflowing = !!overflowingNotes[post.id];
                     const showTitle = !isNote || post.title !== '随手记';
                     const plainText = markdownToPlain(post.content);
                     const articleExcerpt = plainText.startsWith(post.title)
@@ -1025,10 +1073,14 @@ export default function Blog() {
                       <article key={post.id} className={`shz-dyn shz-dyn--${post.kind}`}>
                         <div className="shz-dyn__head">
                           <div className="shz-dyn__avatar">
-                            {profile.avatar ? <img src={profile.avatar} alt="" /> : initial}
+                            {isAuthenticated && profile.avatar ? (
+                              <img src={profile.avatar} alt="" />
+                            ) : (
+                              <UserAvatarIcon className="shz-user-icon" />
+                            )}
                           </div>
                           <div className="shz-dyn__who">
-                            <b>{profile.name || '识舟'}</b>
+                            <b>{displayName}</b>
                             <span>{formatDateTime(post.updatedAt)}</span>
                           </div>
                           <span className="shz-dyn__kind">{kindLabel}</span>
@@ -1038,11 +1090,20 @@ export default function Blog() {
 
                         {isNote ? (
                           <div
-                            className={`shz-dyn__note${expanded ? '' : ' is-collapsed'}`}
-                            onClick={() => toggleNote(post.id)}
-                            title={expanded ? '点击收起' : '点击展开'}
+                            className={`shz-dyn__note${overflowing ? ' is-overflowing' : ''}${
+                              expanded ? '' : ' is-collapsed'
+                            }`}
+                            onClick={overflowing ? () => toggleNote(post.id) : undefined}
+                            title={overflowing ? (expanded ? '点击收起' : '点击展开') : undefined}
                           >
-                            <Markdown source={post.content} />
+                            <div
+                              className="shz-dyn__note-body"
+                              ref={(element) => {
+                                noteBodyRefs.current[post.id] = element;
+                              }}
+                            >
+                              <Markdown source={post.content} />
+                            </div>
                           </div>
                         ) : (
                           <p className="shz-dyn__text">{excerptOf(articleExcerpt)}</p>
@@ -1075,10 +1136,11 @@ export default function Blog() {
                           </div>
 
                           <div className="shz-dyn__actions">
-                            {isNote && (
+                            {isNote && overflowing && (
                               <button
                                 type="button"
                                 className="shz-dyn__act"
+                                aria-expanded={expanded}
                                 onClick={() => toggleNote(post.id)}
                               >
                                 {expanded ? '收起' : '展开'}
@@ -1188,7 +1250,7 @@ export default function Blog() {
                       type="text"
                       value={newCollectionName}
                       onChange={(event) => setNewCollectionName(event.target.value)}
-                      placeholder="例如：AE 动效参考"
+                      placeholder="收藏夹名称"
                       aria-label="新收藏夹名称"
                     />
                     <button type="submit" className="shz-btn shz-btn--sm">
@@ -1373,8 +1435,8 @@ export default function Blog() {
                 <span className="shz-note">本地已用约 {formatBytes(usage.bytes)}</span>
               </div>
               <p className="shz-note" style={{ margin: '0 0 14px' }}>
-                资料、学习日历、心得和番茄统计只保存在这台设备的浏览器里，清除浏览器数据或换设备就会丢失。
-                建议定期导出备份；换设备时用导入恢复即可。
+                当前账号的资料、学习日历、心得和番茄统计只保存在这台设备的浏览器里，不同账号之间互相隔离。
+                清除浏览器数据或换设备后可能丢失，建议定期导出当前账号的备份；换设备时用导入恢复即可。
               </p>
               <div className="shz-backup__actions">
                 <button type="button" className="shz-btn shz-btn--sm" onClick={handleExport}>
@@ -1394,13 +1456,13 @@ export default function Blog() {
                 >
                   载入示例文章
                 </button>
-                <button
-                  type="button"
-                  className="shz-btn shz-btn--ghost shz-btn--sm shz-backup__danger"
-                  onClick={handleClearAll}
+                <MomentsHoldButton
+                  onConfirm={handleClearAll}
+                  ariaLabel="按住确认清空当前账号数据"
+                  hint="请按住约 1 秒确认"
                 >
-                  清空全部数据
-                </button>
+                  按住清空当前账号数据
+                </MomentsHoldButton>
                 <input
                   ref={importRef}
                   type="file"
@@ -1425,9 +1487,7 @@ export default function Blog() {
         <aside className="shz-space__aside">
           <section className="shz-card shz-space__about">
             <div className="shz-eyebrow">PROFILE / 资料</div>
-            <p className="shz-space__about-bio">
-              {profile.bio || '写一句介绍自己吧——在学什么、想成为什么样的人。'}
-            </p>
+            {bio && <p className="shz-space__about-bio">{bio}</p>}
             <div className="shz-space__meta">
               <span className="shz-chip">{posts.length} 篇心得</span>
               <span className="shz-chip">{realWorks} 件作品</span>
@@ -1467,7 +1527,7 @@ export default function Blog() {
             )}
             {tagList.length === 0 ? (
               <p className="shz-note" style={{ margin: '8px 0 0' }}>
-                发动态时加上标签，这里会自动汇总。
+                暂无标签
               </p>
             ) : visibleTagList.length === 0 ? (
               <p className="shz-note" style={{ margin: '10px 0 0' }}>
@@ -1551,7 +1611,7 @@ export default function Blog() {
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
-                  (draftName || '识').slice(0, 1)
+                  <UserAvatarIcon className="shz-user-icon" />
                 )}
               </div>
               <input
@@ -1632,7 +1692,7 @@ export default function Blog() {
                 type="text"
                 value={draftName}
                 onChange={(event) => setDraftName(event.target.value)}
-                placeholder="例如：小舟"
+                placeholder="显示名称"
               />
             </label>
 
@@ -1643,7 +1703,7 @@ export default function Blog() {
                 rows={3}
                 value={draftBio}
                 onChange={(event) => setDraftBio(event.target.value)}
-                placeholder="在学什么、想成为什么样的人…"
+                placeholder="一句话介绍自己"
               />
             </label>
 
@@ -1691,7 +1751,7 @@ export default function Blog() {
               type="search"
               value={pickQuery}
               onChange={(event) => setPickQuery(event.target.value)}
-              placeholder="搜索要收藏的文章（标题 / 正文 / 标签）"
+              placeholder="搜索文章"
               aria-label="搜索要收藏的文章"
             />
             {pickQuery && (

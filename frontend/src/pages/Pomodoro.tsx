@@ -18,12 +18,24 @@ import {
 } from '../lib/localStore';
 import { MODE_LABEL, minutesOf, usePomodoroStore } from '../store/pomodoroStore';
 import { formatMinutes } from '../utils/format';
+import MomentsInkSwitch from '../components/MomentsInkSwitch';
 
 const MODE_PHASE: Record<PomodoroMode, string> = {
   focus: 'FOCUS SESSION',
   short: 'SHORT BREAK',
   long: 'LONG BREAK',
 };
+
+type ClockPhase = 'idle' | 'leaving' | 'entering';
+
+const CLOCK_PHASE_CLASS: Record<ClockPhase, string> = {
+  idle: '',
+  leaving: ' is-leaving',
+  entering: ' is-entering',
+};
+
+/** 表盘 / 数字切换：先淡出当前视图，再淡入目标视图 */
+const CLOCK_FADE_OUT_MS = 200;
 
 type AmbienceId = 'white-noise' | 'rain' | 'sea-waves' | 'campfire' | 'forest-wind';
 type SoundIconKind = AmbienceId | 'volume';
@@ -436,6 +448,9 @@ export default function Pomodoro() {
   const applySettings = usePomodoroStore((state) => state.applySettings);
 
   const [display, setDisplay] = useState<PomodoroDisplay>(() => loadPomodoroDisplay());
+  const [clockView, setClockView] = useState<PomodoroDisplay>(display);
+  const [clockPhase, setClockPhase] = useState<ClockPhase>('idle');
+  const clockTimerRef = useRef<number | null>(null);
   const [notes, setNotes] = useState<PomodoroNotes>(() => rolloverPomodoroPlan());
   const [savedAt, setSavedAt] = useState(0);
   const [editingSettings, setEditingSettings] = useState(false);
@@ -702,9 +717,44 @@ export default function Pomodoro() {
   ).length;
 
   const setDisplayMode = (next: PomodoroDisplay) => {
+    if (next === display) return;
     setDisplay(next);
     savePomodoroDisplay(next);
+
+    if (clockTimerRef.current !== null) {
+      window.clearTimeout(clockTimerRef.current);
+      clockTimerRef.current = null;
+    }
+
+    const motionOff =
+      document.documentElement.dataset.motion === 'off' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (motionOff) {
+      setClockPhase('idle');
+      setClockView(next);
+      return;
+    }
+
+    // 过渡中反向切换：取消尚未完成的淡出，保持在当前视图
+    if (next === clockView) {
+      setClockPhase('idle');
+      return;
+    }
+
+    setClockPhase('leaving');
+    clockTimerRef.current = window.setTimeout(() => {
+      clockTimerRef.current = null;
+      setClockPhase('entering');
+      setClockView(next);
+    }, CLOCK_FADE_OUT_MS);
   };
+
+  useEffect(
+    () => () => {
+      if (clockTimerRef.current !== null) window.clearTimeout(clockTimerRef.current);
+    },
+    [],
+  );
 
   const handleStop = () => {
     const inProgress = running || remaining !== total || cycle > 0;
@@ -744,22 +794,13 @@ export default function Pomodoro() {
             <span className="shz-flat__eyebrow">
               <b>02</b> FOCUS / 番茄钟
             </span>
-            <div className="shz-flat__seg" role="group" aria-label="显示方式">
-              <button
-                type="button"
-                aria-pressed={display === 'analog'}
-                onClick={() => setDisplayMode('analog')}
-              >
-                表盘
-              </button>
-              <button
-                type="button"
-                aria-pressed={display === 'digital'}
-                onClick={() => setDisplayMode('digital')}
-              >
-                数字
-              </button>
-            </div>
+            <MomentsInkSwitch
+              checked={display === 'digital'}
+              onChange={(digital) => setDisplayMode(digital ? 'digital' : 'analog')}
+              label="显示方式"
+              labelOff="表盘"
+              labelOn="数字"
+            />
           </div>
 
           {/* 左侧：已提交的今日计划标签 */}
@@ -922,8 +963,8 @@ export default function Pomodoro() {
             </aside>
 
             {/* 表盘 + 大字时间 */}
-            <div className="shz-clock-wrap">
-              {display === 'analog' ? (
+            <div className={`shz-clock-wrap${CLOCK_PHASE_CLASS[clockPhase]}`}>
+              {clockView === 'analog' ? (
                 <GlassClock remaining={remaining} total={total} />
               ) : (
                 <div className="shz-clock-digits">

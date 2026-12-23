@@ -970,3 +970,79 @@
     margin-bottom: 32px;
   }
 }
+
+/* ============================================================
+   登录页：本地账号登录 / 注册切换
+   ============================================================ */
+.rhine__tabs {
+  display: flex;
+  border-top: 1px solid var(--rl-line);
+  border-bottom: 1px solid var(--rl-line);
+}
+
+.rhine__tab {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 11px 8px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--rl-muted);
+  font-family: var(--rl-mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background 0.18s ease;
+}
+
+.rhine__tab + .rhine__tab {
+  border-left: 1px solid var(--rl-line);
+}
+
+.rhine__tab:hover:not(:disabled) {
+  color: var(--rl-ink);
+  background: rgba(141, 198, 63, 0.05);
+}
+
+.rhine__tab.is-active {
+  color: var(--rl-ink);
+}
+
+.rhine__tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--rl-green);
+}
+
+.rhine__tab:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.rhine__tab-en {
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  color: var(--rl-muted);
+}
+
+.rhine__tab.is-active .rhine__tab-en {
+  color: var(--rl-green-deep);
+}
+
+.rhine__fieldhint {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  color: var(--rl-muted);
+}

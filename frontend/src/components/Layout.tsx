@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../store/authStore';
 import ShizhouMark from './ShizhouMark';
@@ -43,7 +43,6 @@ export default function Layout() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const logout = useAuthStore((state) => state.logout);
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const location = useLocation();
 
   const isLegacy = LEGACY_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
@@ -72,7 +71,8 @@ export default function Layout() {
     logout();
     // 清掉缓存，避免下一个账号看到上一个账号的数据
     queryClient.clear();
-    navigate('/', { replace: true });
+    // 整页刷新，让 localStore 切换到未登录（guest）数据前缀
+    window.location.assign('/');
   };
 
   return (
@@ -112,7 +112,7 @@ export default function Layout() {
             <span className="shz-side__dot" aria-hidden="true" />
             <span className="shz-side__meta">
               <span className="shz-side__label">{isAuthenticated ? 'ACCOUNT' : 'GUEST'}</span>
-              <span className="shz-side__who">{isAuthenticated ? username ?? '—' : '未登录'}</span>
+              <span className="shz-side__who">{isAuthenticated ? username ?? '—' : '识舟人'}</span>
             </span>
           </div>
 

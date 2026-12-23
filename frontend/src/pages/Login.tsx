@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import axios from 'axios';
-import { Link, useNavigate } from 'react-router-dom';
-import { obtainToken } from '../api/auth';
+import { useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
-import { apiErrorMessage } from '../utils/format';
 import RhineMark from '../components/RhineMark';
 import AmbientBackground from '../components/AmbientBackground';
 import '../styles/rhine-lab.css';
 
+type AuthMode = 'login' | 'register';
+
 export default function Login() {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const mode: AuthMode = searchParams.get('mode') === 'register' ? 'register' : 'login';
+  const isRegister = mode === 'register';
+
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [registerUsername, setRegisterUsername] = useState('');
+  const [registerPassword, setRegisterPassword] = useState('');
+  const [registerPasswordConfirm, setRegisterPasswordConfirm] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [clock, setClock] = useState(() => new Date());
@@ -19,8 +25,10 @@ export default function Login() {
     Math.random().toString(16).slice(2, 10).toUpperCase().padEnd(8, '0'),
   );
 
-  const navigate = useNavigate();
   const login = useAuthStore((state) => state.login);
+  const register = useAuthStore((state) => state.register);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const username = useAuthStore((state) => state.username);
 
   // 顶栏的实时时钟，纯装饰
   useEffect(() => {
@@ -28,11 +36,18 @@ export default function Login() {
     return () => window.clearInterval(timer);
   }, []);
 
+  const switchMode = (next: AuthMode) => {
+    if (next === mode) return;
+    setError('');
+    setSubmitting(false);
+    setSearchParams(next === 'register' ? { mode: 'register' } : {}, { replace: true });
+  };
+
   const handleLogin = async (event: FormEvent) => {
     event.preventDefault();
 
-    const trimmed = username.trim();
-    if (!trimmed || !password) {
+    const trimmed = loginUsername.trim();
+    if (!trimmed || !loginPassword) {
       setError('请输入用户名和密码');
       return;
     }
@@ -40,16 +55,51 @@ export default function Login() {
     setError('');
     setSubmitting(true);
     try {
-      const token = await obtainToken(trimmed, password);
-      login(token.access, token.refresh, trimmed);
-      navigate('/', { replace: true });
-    } catch (err) {
-      // 凭证错误时后端返回英文 detail，这里换成统一的中文提示
-      if (axios.isAxiosError(err) && err.response?.status === 401) {
-        setError('操作员编号或访问密钥不正确，请重新输入');
-      } else {
-        setError(apiErrorMessage(err, '认证失败，请稍后重试'));
+      const result = await login(trimmed, loginPassword);
+      if (!result.ok) {
+        setError(result.error);
+        return;
       }
+      window.location.assign('/');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRegister = async (event: FormEvent) => {
+    event.preventDefault();
+
+    const trimmed = registerUsername.trim();
+    if (!trimmed) {
+      setError('请输入用户名');
+      return;
+    }
+    if (!registerPassword) {
+      setError('请输入密码');
+      return;
+    }
+    if (Array.from(registerPassword).length <= 8) {
+      setError('密码必须大于 8 位');
+      return;
+    }
+    if (!registerPasswordConfirm) {
+      setError('请再次输入密码');
+      return;
+    }
+    if (registerPassword !== registerPasswordConfirm) {
+      setError('两次输入的密码不一致');
+      return;
+    }
+
+    setError('');
+    setSubmitting(true);
+    try {
+      const result = await register(trimmed, registerPassword, registerPasswordConfirm);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      window.location.assign('/');
     } finally {
       setSubmitting(false);
     }
@@ -63,7 +113,7 @@ export default function Login() {
   const timeText = clock.toLocaleTimeString('zh-CN', { hour12: false });
 
   return (
-    <div className="rhine">
+    <div className={`rhine${isRegister ? ' rhine--tall' : ''}`}>
       <AmbientBackground variant="paper" />
       <div className="rhine__grid" aria-hidden="true" />
       <div className="rhine__scan" aria-hidden="true" />
@@ -77,7 +127,7 @@ export default function Login() {
         </div>
         <div className="rhine__topbar-right">
           <span className="rhine__dot" aria-hidden="true" />
-          <span>SECURE CHANNEL</span>
+          <span>{isRegister ? 'LOCAL ENROLLMENT' : 'LOCAL SESSION'}</span>
           <span className="rhine__muted">
             {dateText} {timeText}
           </span>
@@ -86,7 +136,6 @@ export default function Login() {
 
       <main className="rhine__panel">
         <section className="rhine__ident">
-          {/* 悬停时标记自检：括弧定位、扫描线过一遍、虚线环寻标、读数联动 */}
           <div className="rhine__mark-box">
             <RhineMark className="rhine__mark" animated />
           </div>
@@ -107,7 +156,7 @@ export default function Login() {
             <span>DIV.</span>
             <b>COGNITION</b>
             <span>ACCESS</span>
-            <b>LEVEL 03</b>
+            <b>{isRegister ? 'PENDING' : 'LOCAL'}</b>
             <span>NODE</span>
             <b>SHIZHOU-01</b>
           </div>
@@ -117,74 +166,194 @@ export default function Login() {
 
         <section className="rhine__auth">
           <div>
-            <div className="rhine__eyebrow">OPERATOR AUTHENTICATION</div>
-            <h1 className="rhine__title">身份验证</h1>
+            <div className="rhine__eyebrow">
+              {isRegister ? 'OPERATOR ENROLLMENT' : 'OPERATOR AUTHENTICATION'}
+            </div>
+            <h1 className="rhine__title">{isRegister ? '注册新用户' : '身份验证'}</h1>
             <p className="rhine__hint">
-              输入莱茵生命操作员凭证以接入识舟工作台。所有会话均被记录并归档。
+              {isRegister
+                ? '创建新的本地账号。用户名不可重复，密码必须大于 8 位；新账号的数据与现有账号隔离。'
+                : '使用本地账号进入识舟。账号、登录态与数据均保存在当前浏览器。'}
             </p>
           </div>
 
-          <form className="rhine__form" onSubmit={handleLogin}>
-            <div className="rhine__field">
-              <label className="rhine__label" htmlFor="username">
-                <span className="rhine__idx">01</span>
-                用户名 / OPERATOR ID
-              </label>
-              <div className="rhine__input-wrap">
-                <input
-                  id="username"
-                  className="rhine__input"
-                  type="text"
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  placeholder="输入编号或代号"
-                  autoComplete="username"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="rhine__field">
-              <label className="rhine__label" htmlFor="password">
-                <span className="rhine__idx">02</span>
-                密码 / ACCESS KEY
-              </label>
-              <div className="rhine__input-wrap">
-                <input
-                  id="password"
-                  className="rhine__input"
-                  type="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  required
-                />
-              </div>
-            </div>
-
-            {error && (
-              <div className="rhine__alert" role="alert">
-                <span className="rhine__alert-tag">ERROR</span>
-                <span>{error}</span>
-              </div>
-            )}
-
-            <button className="rhine__submit" type="submit" disabled={submitting}>
-              <span>{submitting ? '认证中…' : '认 证'}</span>
-              <span className="rhine__submit-en">AUTHENTICATE</span>
+          <div className="rhine__tabs" role="tablist" aria-label="账号操作">
+            <button
+              type="button"
+              role="tab"
+              id="auth-tab-login"
+              aria-selected={!isRegister}
+              aria-controls="auth-panel"
+              className={`rhine__tab${!isRegister ? ' is-active' : ''}`}
+              onClick={() => switchMode('login')}
+              disabled={submitting}
+            >
+              <span>登录</span>
+              <span className="rhine__tab-en">SIGN IN</span>
             </button>
-          </form>
+            <button
+              type="button"
+              role="tab"
+              id="auth-tab-register"
+              aria-selected={isRegister}
+              aria-controls="auth-panel"
+              className={`rhine__tab${isRegister ? ' is-active' : ''}`}
+              onClick={() => switchMode('register')}
+              disabled={submitting}
+            >
+              <span>注册新用户</span>
+              <span className="rhine__tab-en">REGISTER</span>
+            </button>
+          </div>
+
+          {isRegister ? (
+            <form
+              className="rhine__form"
+              id="auth-panel"
+              role="tabpanel"
+              aria-labelledby="auth-tab-register"
+              onSubmit={handleRegister}
+            >
+              <div className="rhine__field">
+                <label className="rhine__label" htmlFor="register-username">
+                  <span className="rhine__idx">01</span>
+                  用户名 / OPERATOR ID
+                </label>
+                <div className="rhine__input-wrap">
+                  <input
+                    id="register-username"
+                    className="rhine__input"
+                    type="text"
+                    value={registerUsername}
+                    onChange={(event) => setRegisterUsername(event.target.value)}
+                    placeholder="设定用户名"
+                    autoComplete="username"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="rhine__field">
+                <label className="rhine__label" htmlFor="register-password">
+                  <span className="rhine__idx">02</span>
+                  密码 / ACCESS KEY
+                </label>
+                <div className="rhine__input-wrap">
+                  <input
+                    id="register-password"
+                    className="rhine__input"
+                    type="password"
+                    value={registerPassword}
+                    onChange={(event) => setRegisterPassword(event.target.value)}
+                    placeholder="至少 9 位（大于 8 位）"
+                    autoComplete="new-password"
+                    required
+                  />
+                </div>
+                <p className="rhine__fieldhint">密码必须大于 8 位，即至少 9 位。</p>
+              </div>
+
+              <div className="rhine__field">
+                <label className="rhine__label" htmlFor="register-password-confirm">
+                  <span className="rhine__idx">03</span>
+                  再次确认密码 / CONFIRM KEY
+                </label>
+                <div className="rhine__input-wrap">
+                  <input
+                    id="register-password-confirm"
+                    className="rhine__input"
+                    type="password"
+                    value={registerPasswordConfirm}
+                    onChange={(event) => setRegisterPasswordConfirm(event.target.value)}
+                    placeholder="再次输入密码"
+                    autoComplete="new-password"
+                    required
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div className="rhine__alert" role="alert">
+                  <span className="rhine__alert-tag">ERROR</span>
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button className="rhine__submit" type="submit" disabled={submitting}>
+                <span>{submitting ? '注册中…' : '注 册'}</span>
+                <span className="rhine__submit-en">REGISTER</span>
+              </button>
+            </form>
+          ) : (
+            <form
+              className="rhine__form"
+              id="auth-panel"
+              role="tabpanel"
+              aria-labelledby="auth-tab-login"
+              onSubmit={handleLogin}
+            >
+              <div className="rhine__field">
+                <label className="rhine__label" htmlFor="login-username">
+                  <span className="rhine__idx">01</span>
+                  用户名 / OPERATOR ID
+                </label>
+                <div className="rhine__input-wrap">
+                  <input
+                    id="login-username"
+                    className="rhine__input"
+                    type="text"
+                    value={loginUsername}
+                    onChange={(event) => setLoginUsername(event.target.value)}
+                    placeholder="输入用户名"
+                    autoComplete="username"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="rhine__field">
+                <label className="rhine__label" htmlFor="login-password">
+                  <span className="rhine__idx">02</span>
+                  密码 / ACCESS KEY
+                </label>
+                <div className="rhine__input-wrap">
+                  <input
+                    id="login-password"
+                    className="rhine__input"
+                    type="password"
+                    value={loginPassword}
+                    onChange={(event) => setLoginPassword(event.target.value)}
+                    placeholder="输入密码"
+                    autoComplete="current-password"
+                    required
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div className="rhine__alert" role="alert">
+                  <span className="rhine__alert-tag">ERROR</span>
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button className="rhine__submit" type="submit" disabled={submitting}>
+                <span>{submitting ? '认证中…' : '认 证'}</span>
+                <span className="rhine__submit-en">AUTHENTICATE</span>
+              </button>
+            </form>
+          )}
 
           <div className="rhine__foot">
-            <span className="rhine__muted">尚无操作员编号？</span>
-            <Link to="/register" className="rhine__link">
-              申请权限 →
-            </Link>
+            <span className="rhine__muted">
+              {isAuthenticated
+                ? `当前已登录：${username ?? '—'}`
+                : '本地账号 · 账号与数据保存在当前浏览器'}
+            </span>
           </div>
 
           <div className="rhine__sys" aria-hidden="true">
-            <span>SYS.READY</span>
+            <span>{isRegister ? 'SYS.ENROLL' : 'SYS.READY'}</span>
             <span className="rhine__bar">
               <i />
             </span>

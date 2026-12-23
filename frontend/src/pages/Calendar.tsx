@@ -343,14 +343,14 @@ export default function Calendar() {
             <input
               className="shz-field"
               type="text"
-              placeholder="今天学成了什么？例如：手写 Promise，跑通了 3 个用例"
+              placeholder="今天学成了什么？"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
             />
             <textarea
               className="shz-field"
               rows={3}
-              placeholder="补充说明（可选）：卡在哪里、怎么解决的、下一步…"
+              placeholder="补充说明（可选）"
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />
@@ -396,7 +396,7 @@ export default function Calendar() {
           </div>
 
           {dayEntries.length === 0 ? (
-            <div className="shz-empty">这一天还是空的，写下第一笔吧。</div>
+            <div className="shz-empty">暂无记录</div>
           ) : (
             <div className="shz-entry-list">
               {dayEntries.map((entry) => (

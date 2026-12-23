@@ -44,13 +44,14 @@ frontend/
 ├── dev.cmd / dev.ps1          双击即可启动开发服务器（自动找 Node）
 ├── run_dev.py                 PyCharm 用的一键启动器（Python 拉起 Node）
 ├── index.html                 入口（字体、标题、favicon）
-├── public/favicon.svg         纸折小舟图标
+├── public/favicon.ico         品牌图标（多尺寸）
+├── public/logo-mark.png       侧栏品牌标记（透明 PNG）
 └── src/
     ├── main.tsx              挂载 + 样式引入顺序
     ├── App.tsx               路由表（公开路由 / 受保护路由）
     ├── components/
     │   ├── Layout.tsx        统一顶栏外壳 + 路由标题 + 旧页面皮肤包裹
-    │   ├── ShizhouMark.tsx   品牌标记（SVG）
+    │   ├── ShizhouMark.tsx   品牌标记（PNG 资源）
     │   ├── ShizhouBackdrop.tsx  白底点阵环境背景
     │   ├── RollingNumber.tsx 数字滚动
     │   └── …                 旧工作台的图表面板组件
@@ -222,6 +223,17 @@ uv run src/manage.py runserver      # http://127.0.0.1:8000
 - 交互控件使用真实 `button` / `a` / `label`，模态框带 `role="dialog"` 与 `aria-modal`；
 - 个人主页弹窗、学习日历大图可用 Esc 关闭，打开期间锁定页面滚动，关闭按钮带 `aria-label`；
 - 页面在 390px 与 1440px 两档实测无横向溢出。
+
+## 第三方交互效果
+
+部分交互动效移植自 [**UI Moments**](https://github.com/guanmo-ai/ui-moments)（MIT，guanmo-ai）：
+
+- **Like Burst** → 个人主页作品红心（Gallery 卡片与灯箱）
+- **Ink Switch** → 番茄钟「表盘 / 数字」显示方式
+- **Hold to Confirm** → 个人主页「清空当前账号数据」
+
+实现位于 `frontend/src/components/MomentsHeart.tsx`、`MomentsInkSwitch.tsx` 和 `MomentsHoldButton.tsx`。
+许可证全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## License
 

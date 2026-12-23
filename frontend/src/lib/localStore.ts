@@ -5,7 +5,7 @@
 // 后续要多人共享或跨设备同步时，把这里的读写替换成后端 API 即可（接口已按资源分层）。
 // ============================================================
 
-const PREFIX = 'shizhou:';
+import { getActiveDataPrefix, isActiveDataKey, isSeedAccountActive } from './localAuth';
 
 export interface Profile {
   name: string;
@@ -61,7 +61,7 @@ export interface PomodoroStats {
 
 function read<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(PREFIX + key);
+    const raw = localStorage.getItem(getActiveDataPrefix() + key);
     if (raw == null) return fallback;
     return JSON.parse(raw) as T;
   } catch {
@@ -71,7 +71,7 @@ function read<T>(key: string, fallback: T): T {
 
 function write<T>(key: string, value: T): boolean {
   try {
-    localStorage.setItem(PREFIX + key, JSON.stringify(value));
+    localStorage.setItem(getActiveDataPrefix() + key, JSON.stringify(value));
     return true;
   } catch {
     // 存储已满或不可用（如隐私模式）：返回 false，由调用方提示用户。
@@ -410,7 +410,7 @@ const POMODORO_DEMO_FLAG = 'cogniship:pomodoro-demo-v1';
  */
 export function seedPomodoroDemoData(): void {
   try {
-    if (typeof localStorage === 'undefined' || localStorage.getItem(POMODORO_DEMO_FLAG)) return;
+    if (typeof localStorage === 'undefined' || !isSeedAccountActive() || localStorage.getItem(POMODORO_DEMO_FLAG)) return;
     const now = new Date();
     const today = isoDay(now);
 
@@ -765,7 +765,7 @@ export function restoreBackup(raw: unknown): { ok: true } | { ok: false; error: 
 
   // 不要恢复旧的计时会话：避免导入后莫名其妙地继续跑表
   try {
-    localStorage.removeItem(PREFIX + 'pomodoro.session');
+    localStorage.removeItem(getActiveDataPrefix() + 'pomodoro.session');
   } catch {
     // 忽略
   }
@@ -779,7 +779,7 @@ export function localDataUsage(): { bytes: number; entries: number } {
   try {
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
-      if (!key || !key.startsWith(PREFIX)) continue;
+      if (!key || !isActiveDataKey(key)) continue;
       entries += 1;
       chars += key.length + (localStorage.getItem(key)?.length ?? 0);
     }
@@ -795,7 +795,7 @@ export function clearAllLocalData(): void {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
-      if (key && key.startsWith(PREFIX)) keys.push(key);
+      if (key && isActiveDataKey(key)) keys.push(key);
     }
     keys.forEach((key) => localStorage.removeItem(key));
   } catch {

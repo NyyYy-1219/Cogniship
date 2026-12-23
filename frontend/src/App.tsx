@@ -6,7 +6,6 @@ import Layout from './components/Layout';
 
 // 路由级懒加载：首屏只下载当前页面需要的代码，其余页面按需再取
 const Login = lazy(() => import('./pages/Login'));
-const Register = lazy(() => import('./pages/Register'));
 const Home = lazy(() => import('./pages/Home'));
 const Pomodoro = lazy(() => import('./pages/Pomodoro'));
 const Calendar = lazy(() => import('./pages/Calendar'));
@@ -62,7 +61,7 @@ export default function App() {
         <Routes>
           {/* 公开路由 */}
           <Route path="/login" element={loadable(<Login />)} />
-          <Route path="/register" element={loadable(<Register />)} />
+          <Route path="/register" element={<Navigate to="/login?mode=register" replace />} />
 
           {/* 统一外壳：公开页面 + 受保护的工作台共用同一套底部导航 */}
           <Route element={<Layout />}>

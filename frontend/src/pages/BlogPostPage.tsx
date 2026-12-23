@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { loadPosts, loadProfile } from '../lib/localStore';
+import { useAuthStore } from '../store/authStore';
 import Markdown from '../components/Markdown';
+import UserAvatarIcon from '../components/UserAvatarIcon';
 
 function formatDate(ts: number): string {
   const date = new Date(ts);
@@ -13,14 +15,18 @@ export default function BlogPostPage() {
   const { postId } = useParams();
   const posts = useMemo(() => loadPosts(), []);
   const profile = useMemo(() => loadProfile(), []);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const username = useAuthStore((state) => state.username);
+  const displayName = isAuthenticated
+    ? profile.name.trim() || username || '识舟人'
+    : '识舟人';
   const post = postId ? posts.find((item) => item.id === postId) : undefined;
-  const initial = (profile.name || '识').slice(0, 1);
 
   if (!post) {
     return (
       <div className="shz-postpage">
         <div className="shz-empty">
-          没有找到这条动态，可能已经被删除了。
+          动态不存在
           <div style={{ marginTop: 12 }}>
             <Link to="/blog" className="shz-btn shz-btn--sm">
               返回个人主页
@@ -50,9 +56,13 @@ export default function BlogPostPage() {
 
         <div className="shz-postpage__meta">
           <span className="shz-dyn__avatar shz-postpage__avatar">
-            {profile.avatar ? <img src={profile.avatar} alt="" /> : initial}
+            {isAuthenticated && profile.avatar ? (
+              <img src={profile.avatar} alt="" />
+            ) : (
+              <UserAvatarIcon className="shz-user-icon" />
+            )}
           </span>
-          <b>{profile.name || '识舟'}</b>
+          <b>{displayName}</b>
           <span>{formatDate(post.updatedAt)}</span>
         </div>
 

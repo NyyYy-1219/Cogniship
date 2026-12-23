@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import MomentsHeart from './MomentsHeart';
 
 export interface GalleryItem {
   id: string;
@@ -103,16 +104,13 @@ export default function Gallery({ items, onToggleHeart }: GalleryProps) {
             </button>
 
             {onToggleHeart && (
-              <button
-                type="button"
-                className={`shz-gal__heart${item.hearted ? ' is-hearted' : ''}`}
-                aria-pressed={Boolean(item.hearted)}
-                aria-label={item.hearted ? `取消红心：${item.title}` : `点亮红心：${item.title}`}
-                title={item.hearted ? '取消红心' : '点亮红心'}
-                onClick={() => onToggleHeart(item.id)}
-              >
-                {item.hearted ? '♥' : '♡'}
-              </button>
+              <MomentsHeart
+                hearted={Boolean(item.hearted)}
+                onToggle={() => onToggleHeart(item.id)}
+                className="shz-gal__heart"
+                labelOn={`取消红心：${item.title}`}
+                labelOff={`点亮红心：${item.title}`}
+              />
             )}
           </div>
         ))}
@@ -150,15 +148,13 @@ export default function Gallery({ items, onToggleHeart }: GalleryProps) {
                 {idx + 1} / {items.length}
               </span>
               {onToggleHeart && (
-                <button
-                  type="button"
-                  className={`shz-lightbox2__heart${current.hearted ? ' is-hearted' : ''}`}
-                  aria-pressed={Boolean(current.hearted)}
-                  aria-label={current.hearted ? '取消红心' : '点亮红心'}
-                  onClick={() => onToggleHeart(current.id)}
-                >
-                  {current.hearted ? '♥' : '♡'}
-                </button>
+                <MomentsHeart
+                  hearted={Boolean(current.hearted)}
+                  onToggle={() => onToggleHeart(current.id)}
+                  className="shz-lightbox2__heart"
+                  labelOn="取消红心"
+                  labelOff="点亮红心"
+                />
               )}
               <button type="button" className="shz-lightbox2__close" onClick={close} aria-label="关闭">
                 ×
